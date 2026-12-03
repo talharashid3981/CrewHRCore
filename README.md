@@ -29,7 +29,7 @@ The production frontend and API health endpoint were verified as reachable. Fron
 Some real-world actions require user-controlled external services and should be demonstrated manually:
 
 - Browser location permission and physical geofence validation for check-in/check-out
-- Configure the office's public egress IPv4 address/CIDR ranges (/16 through /32) in **Admin → Office settings** before treating office-network attendance as automatically verified. The IP check identifies the network, not the individual or physical location; managed VPNs/proxies can affect the result.
+- Configure the office's public egress IPv4 (/16 through /32) and/or IPv6 (/48 through /128) ranges in **Admin → Office settings** before treating office-network attendance as automatically verified. The IP check identifies the network, not the individual or physical location; managed VPNs/proxies can affect the result.
 - Email delivery through the configured Brevo account
 - Email notification preferences are stored per account; shift reminders and weekly summaries run on Asia/Karachi time
 - WhatsApp Web/mobile app opening and manual group selection before sending
@@ -42,7 +42,7 @@ Some real-world actions require user-controlled external services and should be 
 - Secure registration, login, logout, password reset, and profile/password management
 - Account-level email preferences for leave updates, shift-based attendance reminders, and weekly summaries
 - Guided onboarding with administrator-configured departments and shift selection
-- Attendance check-in and check-out with office geofence, shift rules, lateness calculation, and attendance history. Office attendance is automatic only when both the administrator-configured public IPv4 range and GPS radius match. If exactly one matches, the punch is rejected without changing attendance. If neither matches, employees can confirm remote work; the attendance is recorded with its normal present/late timing and remains excluded from final totals until an administrator approves the completed day.
+- Attendance check-in and check-out with office geofence, shift rules, lateness calculation, and attendance history. Office attendance is automatic only when both the administrator-configured public IPv4/IPv6 range and GPS radius match. If exactly one matches, the punch is rejected without changing attendance. If neither matches, employees can confirm remote work; the attendance is recorded with its normal present/late timing and remains excluded from final totals until an administrator approves the completed day.
 - WhatsApp attendance sharing after successful check-in or check-out
 - Leave balance, leave request, cancellation, and request-status tracking
 - Holiday and personal calendar views
@@ -51,7 +51,7 @@ Some real-world actions require user-controlled external services and should be 
 ### Administrator Features
 
 - Employee invitation, onboarding approval/rejection, reminders, account activation, editing, and export
-- Central office settings for office location, geofence radius, trusted office public IPv4 addresses/CIDR ranges, grace period, weekend days, shifts, and managed departments
+- Central office settings for office location, geofence radius, trusted office public IPv4/IPv6 addresses and CIDR ranges, grace period, weekend days, shifts, and managed departments
 - Attendance administration, dashboard-based remote attendance approval/rejection, manual correction, recomputation, daily automation, and export
 - Leave type and leave policy configuration with request approval/rejection
 - Holiday calendar management

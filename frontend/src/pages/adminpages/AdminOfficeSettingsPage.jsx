@@ -71,13 +71,30 @@ const coordinateLabel = (office) => hasCoordinates(office)
   ? `${Number(office.latitude).toFixed(6).replace(/\.?0+$/, "")}, ${Number(office.longitude).toFixed(6).replace(/\.?0+$/, "")}`
   : "Not configured";
 
-const isValidIPv4Range = (value) => {
-  const [address, prefix, ...extra] = value.split("/");
+const isValidOfficeNetworkRange = (value) => {
+  const [address, prefix, ...extra] = value.trim().split("/");
+  if (extra.length) return false;
+
   const octets = address.split(".");
-  return extra.length === 0
-    && octets.length === 4
-    && octets.every((octet) => /^(0|[1-9]\d{0,2})$/.test(octet) && Number(octet) <= 255)
-    && (prefix === undefined || /^(1[6-9]|2\d|3[0-2])$/.test(prefix));
+  const isIPv4 = octets.length === 4
+    && octets.every((octet) => /^(0|[1-9]\d{0,2})$/.test(octet) && Number(octet) <= 255);
+  if (isIPv4) {
+    return prefix === undefined || /^(1[6-9]|2\d|3[0-2])$/.test(prefix);
+  }
+
+  try {
+    const parsedAddress = new URL(`http://[${address}]/`);
+    const isIPv6 = parsedAddress.hostname.startsWith("[") && parsedAddress.hostname.endsWith("]");
+    if (!isIPv6) return false;
+    if (address.toLowerCase().startsWith("::ffff:")) {
+      return prefix === undefined
+        || (/^\d+$/.test(prefix) && Number(prefix) >= 112 && Number(prefix) <= 128);
+    }
+    return prefix === undefined
+      || (/^\d+$/.test(prefix) && Number(prefix) >= 48 && Number(prefix) <= 128);
+  } catch {
+    return false;
+  }
 };
 
 const formatDistance = (meters) => meters >= 1000
@@ -127,7 +144,7 @@ const validationMessage = (office) => {
   if (new Set(office.departments.map((department) => department.toLocaleLowerCase())).size !== office.departments.length) return "Department names must be unique.";
   const allowedIps = office.attendanceAllowedIps.split(/[\s,]+/).filter(Boolean);
   if (allowedIps.length > 50) return "Configure no more than 50 office IP addresses or ranges.";
-  if (allowedIps.some((address) => !isValidIPv4Range(address))) return "Enter valid IPv4 addresses or CIDR ranges.";
+  if (allowedIps.some((address) => !isValidOfficeNetworkRange(address))) return "Enter valid IPv4 or IPv6 addresses or CIDR ranges.";
   if (new Set(allowedIps).size !== allowedIps.length) return "Office IP addresses and ranges must be unique.";
   return "";
 };
@@ -596,17 +613,17 @@ export default function AdminOfficeSettingsPage({ embedded = false, onNavigate }
                   <p className="mt-1.5 flex items-start gap-1.5 text-xs leading-[1.5] text-slate-600"><MapPin size={14} className="mt-0.5 shrink-0" />Employees must be within this distance of the saved office location to check in.</p>
 
                   <label className="mt-4 block text-[14px] font-semibold text-slate-700" htmlFor="attendance-allowed-ips">
-                    Trusted office public IPv4 addresses or CIDR ranges
+                    Trusted office public IP addresses or CIDR ranges
                     <textarea
                       id="attendance-allowed-ips"
                       rows={3}
                       value={office.attendanceAllowedIps}
                       onChange={(event) => updateField("attendanceAllowedIps", event.target.value)}
-                      placeholder="One public IPv4 address or CIDR range (/16 to /32) per line"
+                      placeholder="One public IPv4 or IPv6 address/range per line"
                       className="mt-1.5 w-full resize-y rounded-xl border border-slate-400 bg-[#FBFAFF] px-3 py-2 text-[14px] font-normal text-slate-800 outline-none transition focus:border-violet-600 focus:bg-white focus:ring-4 focus:ring-violet-500/15"
                     />
                   </label>
-                  <p className="mt-1.5 flex items-start gap-1.5 text-xs leading-[1.5] text-slate-600"><LockKeyhole size={14} className="mt-0.5 shrink-0 text-violet-800" />One address or CIDR range (/16 to /32) per line. Use your office internet&apos;s public egress IP, not a private LAN address. Only punches from these networks are automatically accepted; other punches require administrator approval. If empty, all punches require approval.</p>
+                  <p className="mt-1.5 flex items-start gap-1.5 text-xs leading-[1.5] text-slate-600"><LockKeyhole size={14} className="mt-0.5 shrink-0 text-violet-800" />One range per line: IPv4 CIDR /16–/32 or IPv6 CIDR /48–/128. A bare address matches that exact IP. Use a stable office public egress address or prefix, not a private LAN address. Other punches require administrator approval.</p>
 
                   <label className="mt-3 flex items-center justify-between gap-3 text-[14px] font-semibold text-slate-700" htmlFor="office-grace">
                     Grace period

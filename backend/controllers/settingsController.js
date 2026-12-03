@@ -6,7 +6,7 @@ import holidayModel from "../models/Holiday.js";
 import { getKarachiDateString, isValidCalendarDate } from "../utils/calendar.js";
 import { holidayEnd, holidayRangeQuery, holidayStart } from "../utils/holidayCalendar.js";
 import { shiftSchedulesFrom } from "../utils/shiftSchedules.js";
-import { isValidIPv4Range } from "../utils/attendanceNetwork.js";
+import { isValidOfficeNetworkRange } from "../utils/attendanceNetwork.js";
 
 const timeRegex = /^([01]\d|2[0-3]):[0-5]\d$/;
 const weekendDaysSchema = z.array(z.number().int().min(0).max(6)).max(7).refine(
@@ -21,7 +21,7 @@ const departmentsSchema = z.array(z.string().trim().min(1, "Department name is r
   );
 const attendanceAllowedIpsSchema = z.array(z.string().trim().min(1).max(50))
   .max(50, "A maximum of 50 office IP ranges can be configured")
-  .refine((ranges) => ranges.every(isValidIPv4Range), "Office IP ranges must be valid IPv4 addresses or CIDR ranges")
+  .refine((ranges) => ranges.every(isValidOfficeNetworkRange), "Office IP ranges must be valid IPv4 or IPv6 addresses or CIDR ranges")
   .refine((ranges) => new Set(ranges).size === ranges.length, "Office IP ranges must be unique");
 
 const officeUpdateSchema = z.object({
