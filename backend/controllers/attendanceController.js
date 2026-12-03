@@ -17,6 +17,7 @@ import {
   resolveRange,
 } from "../services/automationService.js";
 import { isOfficeNetworkAddress } from "../utils/attendanceNetwork.js";
+import { getRequestIpDiagnostics } from "../utils/requestIpDiagnostics.js";
 import { effectiveAttendanceStatus } from "../utils/attendanceApproval.js";
 import { decideAttendanceVerification } from "../utils/attendanceVerification.js";
 
@@ -162,7 +163,7 @@ const verifyAttendanceSignals = (req, location, settings, res) => {
   const officeNetwork = isOfficeNetworkAddress(req.ip, settings.attendanceAllowedIps);
   const gps = evaluateLocation(location, settings);
   const debugInfo = {
-    serverObservedIp: req.ip || null,
+    ...getRequestIpDiagnostics(req),
     location: location.lat === undefined
       ? null
       : { lat: location.lat, lng: location.lng, accuracy: location.accuracy },

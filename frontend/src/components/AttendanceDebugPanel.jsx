@@ -51,10 +51,34 @@ export default function AttendanceDebugPanel({ debugInfo }) {
           value={debugInfo.serverObservedIp || "Unavailable"}
         />
         <ResultRow
+          label="Express proxy trust setting"
+          value={debugInfo.trustProxySetting || "Unavailable"}
+        />
+        <ResultRow
+          label="Direct proxy connection"
+          value={debugInfo.socketPeerIp || "Unavailable"}
+        />
+        <ResultRow
+          label="Express trusted IP chain"
+          value={debugInfo.expressTrustedIps?.join(" → ") || "Unavailable"}
+        />
+        <ResultRow
+          label="X-Forwarded-For chain (diagnostic only)"
+          value={debugInfo.forwardedForChain?.join(" → ") || "Not provided"}
+        />
+        <ResultRow
+          label="X-Real-IP header (diagnostic only)"
+          value={debugInfo.realIpHeader || "Not provided"}
+        />
+        <ResultRow
           label="IP matches office"
           value={debugInfo.networkMatched ? "Yes" : "No"}
         />
       </dl>
+      <p className="mt-2 text-[11px] leading-4 text-slate-500">
+        Only the server-observed IP is used for verification. Forwarded headers
+        are shown for troubleshooting and are not trusted as allowlist values.
+      </p>
     </section>
   );
 }
