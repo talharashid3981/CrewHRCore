@@ -24,6 +24,7 @@ const defaultOffice = {
   latitude: "",
   longitude: "",
   radiusMeters: 100,
+  attendanceNetworkVerificationEnabled: true,
   attendanceAllowedIPv4: "",
   attendanceAllowedIPv6: "",
   graceMinutes: 15,
@@ -52,6 +53,7 @@ const toForm = (settings = {}) => {
     latitude: settings.latitude == null ? "" : String(settings.latitude),
     longitude: settings.longitude == null ? "" : String(settings.longitude),
     radiusMeters: settings.radiusMeters ?? defaultOffice.radiusMeters,
+    attendanceNetworkVerificationEnabled: settings.attendanceNetworkVerificationEnabled ?? true,
     attendanceAllowedIPv4: allowedIps.filter((range) => !range.includes(":")).join("\n"),
     attendanceAllowedIPv6: allowedIps.filter((range) => range.includes(":")).join("\n"),
     graceMinutes: settings.graceMinutes ?? defaultOffice.graceMinutes,
@@ -301,6 +303,7 @@ export default function AdminOfficeSettingsPage({ embedded = false, onNavigate }
     if (office.name.trim() !== savedOffice.name.trim()) changes.push("office name");
     if (!sameCoordinates(office, savedOffice)) changes.push("location");
     if (office.radiusMeters !== savedOffice.radiusMeters) changes.push("geofence radius");
+    if (office.attendanceNetworkVerificationEnabled !== savedOffice.attendanceNetworkVerificationEnabled) changes.push("office network verification");
     if (office.graceMinutes !== savedOffice.graceMinutes) changes.push("grace period");
     if (!sameArray(networkRanges(office), networkRanges(savedOffice))) changes.push("office network IP ranges");
     if (office.amShiftStart !== savedOffice.amShiftStart || office.amShiftEnd !== savedOffice.amShiftEnd) changes.push("AM shift times");
@@ -413,6 +416,7 @@ export default function AdminOfficeSettingsPage({ embedded = false, onNavigate }
         latitude: coordinateValue(office.latitude),
         longitude: coordinateValue(office.longitude),
         radiusMeters: office.radiusMeters,
+        attendanceNetworkVerificationEnabled: office.attendanceNetworkVerificationEnabled,
         attendanceAllowedIps: networkRanges(office),
         graceMinutes: office.graceMinutes,
         amShiftStart: office.amShiftStart,
@@ -625,6 +629,27 @@ export default function AdminOfficeSettingsPage({ embedded = false, onNavigate }
                   <div className="mt-1 flex justify-between text-xs text-slate-600"><span>20 m</span><span>1,000 m</span></div>
                   <p className="mt-1.5 flex items-start gap-1.5 text-xs leading-[1.5] text-slate-600"><MapPin size={14} className="mt-0.5 shrink-0" />Employees must be within this distance of the saved office location to check in.</p>
 
+                  <div className="mt-4 flex items-center justify-between gap-4 rounded-xl border border-violet-100 bg-violet-50/60 p-3">
+                    <div>
+                      <p className="text-[13px] font-semibold text-slate-800">Require office network verification</p>
+                      <p className="mt-0.5 text-xs leading-[1.5] text-slate-600">
+                        {office.attendanceNetworkVerificationEnabled
+                          ? "Employees must match both the office IP and GPS radius."
+                          : "Use GPS distance only. Employees outside the radius can request remote attendance approval."}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={office.attendanceNetworkVerificationEnabled}
+                      aria-label="Require office network verification"
+                      onClick={() => updateField("attendanceNetworkVerificationEnabled", !office.attendanceNetworkVerificationEnabled)}
+                      className={`relative h-6 w-11 shrink-0 rounded-full transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-600 ${office.attendanceNetworkVerificationEnabled ? "bg-violet-700" : "bg-slate-300"}`}
+                    >
+                      <span className={`absolute top-0.5 size-5 rounded-full bg-white shadow transition-transform ${office.attendanceNetworkVerificationEnabled ? "translate-x-5" : "translate-x-0.5"}`} />
+                    </button>
+                  </div>
+
                   <label className="mt-4 block text-[14px] font-semibold text-slate-700" htmlFor="attendance-allowed-ipv4">
                     Trusted office public IPv4 addresses or CIDR ranges
                     <textarea
@@ -647,7 +672,7 @@ export default function AdminOfficeSettingsPage({ embedded = false, onNavigate }
                       className="mt-1.5 w-full resize-y rounded-xl border border-slate-400 bg-[#FBFAFF] px-3 py-2 text-[14px] font-normal text-slate-800 outline-none transition focus:border-violet-600 focus:bg-white focus:ring-4 focus:ring-violet-500/15"
                     />
                   </label>
-                  <p className="mt-1.5 flex items-start gap-1.5 text-xs leading-[1.5] text-slate-600"><LockKeyhole size={14} className="mt-0.5 shrink-0 text-violet-800" />Add both address families when your office network uses both. A bare address matches only that exact IP; use a stable office public address or prefix, not a private LAN address.</p>
+                  <p className="mt-1.5 flex items-start gap-1.5 text-xs leading-[1.5] text-slate-600"><LockKeyhole size={14} className="mt-0.5 shrink-0 text-violet-800" />Add both address families when your office network uses both. A bare address matches only that exact IP; use a stable office public address or prefix, not a private LAN address. Saved ranges are ignored while network verification is off.</p>
 
                   <label className="mt-3 flex items-center justify-between gap-3 text-[14px] font-semibold text-slate-700" htmlFor="office-grace">
                     Grace period
@@ -769,7 +794,8 @@ export default function AdminOfficeSettingsPage({ embedded = false, onNavigate }
                 </div>
               )}
               {changedFields.includes("geofence radius") && <ChangeRow label="Geofence radius" before={`${savedOffice.radiusMeters} m`} after={`${office.radiusMeters} m`} />}
-              {changedFields.includes("office network IP ranges") && <ChangeRow label="Trusted office IP ranges" before={networkRanges(savedOffice).join("\n") || "None"} after={networkRanges(office).join("\n") || "None (all punches require approval)"} />}
+              {changedFields.includes("office network verification") && <ChangeRow label="Office network verification" before={savedOffice.attendanceNetworkVerificationEnabled ? "Required" : "Disabled"} after={office.attendanceNetworkVerificationEnabled ? "Required" : "Disabled"} />}
+              {changedFields.includes("office network IP ranges") && <ChangeRow label="Trusted office IP ranges" before={networkRanges(savedOffice).join("\n") || "None"} after={networkRanges(office).join("\n") || (office.attendanceNetworkVerificationEnabled ? "None (no office network can match)" : "None")} />}
               {changedFields.includes("grace period") && (
                 <div className="py-2.5">
                   <ChangeRow label="Grace period" before={`${savedOffice.graceMinutes} min`} after={`${office.graceMinutes} min`} />

@@ -30,6 +30,7 @@ const officeUpdateSchema = z.object({
   longitude: z.number().min(-180).max(180).nullable().optional(),
   radiusMeters: z.number().int().min(20).max(1000).optional(),
   attendanceAllowedIps: attendanceAllowedIpsSchema.optional(),
+  attendanceNetworkVerificationEnabled: z.boolean().optional(),
   graceMinutes: z.number().int().min(0).max(120).optional(),
   amShiftStart: z.string().regex(timeRegex).optional(),
   amShiftEnd: z.string().regex(timeRegex).optional(),
@@ -116,6 +117,7 @@ const officeResponse = (settings, includeCoordinates) => {
     response.latitude = settings?.latitude ?? null;
     response.longitude = settings?.longitude ?? null;
     response.attendanceAllowedIps = settings?.attendanceAllowedIps || [];
+    response.attendanceNetworkVerificationEnabled = settings?.attendanceNetworkVerificationEnabled !== false;
     response.updatedBy = settings?.updatedBy?.name || null;
     response.revision = settings?.__v ?? 0;
   }

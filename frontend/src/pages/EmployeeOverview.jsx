@@ -147,6 +147,7 @@ export default function EmployeeOverview({ onNavigate = () => {} }) {
           setRemotePrompt({
             action,
             coordinates: result.coordinates,
+            remoteConfirmationReason: result.remoteConfirmationReason,
           });
           return;
         }
@@ -366,6 +367,7 @@ export default function EmployeeOverview({ onNavigate = () => {} }) {
       />
       {remotePrompt && (
         <RemoteAttendanceDialog
+          remoteConfirmationReason={remotePrompt.remoteConfirmationReason}
           onCancel={() => setRemotePrompt(null)}
           onConfirm={confirmRemoteAttendance}
         />

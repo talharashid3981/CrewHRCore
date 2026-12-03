@@ -159,9 +159,17 @@ const recordedLocation = (location, distance) => ({
 });
 
 const verifyAttendanceSignals = (req, location, settings, res) => {
-  const officeNetwork = isOfficeNetworkAddress(req.ip, settings.attendanceAllowedIps);
+  const networkVerificationEnabled = settings.attendanceNetworkVerificationEnabled !== false;
+  const officeNetwork = networkVerificationEnabled
+    ? isOfficeNetworkAddress(req.ip, settings.attendanceAllowedIps)
+    : false;
   const gps = evaluateLocation(location, settings);
+  if (!networkVerificationEnabled && !gps.matched && !Number.isFinite(gps.distance)) {
+    res.status(gps.status).json({ success: false, message: gps.message });
+    return null;
+  }
   const decision = decideAttendanceVerification({
+    networkVerificationEnabled,
     officeNetwork,
     gpsMatched: gps.matched,
     remoteWorkConfirmed: location.remoteWorkConfirmed,
@@ -174,7 +182,12 @@ const verifyAttendanceSignals = (req, location, settings, res) => {
     res.status(409).json({
       success: false,
       remoteConfirmationRequired: true,
-      message: "Neither your office network nor GPS location matched. Are you working remotely?",
+      remoteConfirmationReason: networkVerificationEnabled
+        ? "unverified_remote"
+        : "outside_office_radius",
+      message: networkVerificationEnabled
+        ? "Neither your office network nor GPS location matched. Are you working remotely?"
+        : "Your GPS location is outside the office radius. Are you working remotely?",
     });
     return null;
   }

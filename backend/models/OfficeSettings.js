@@ -40,6 +40,10 @@ const officeSettingsSchema = new mongoose.Schema({
     type: [{ type: String, trim: true }],
     default: [],
   },
+  attendanceNetworkVerificationEnabled: {
+    type: Boolean,
+    default: true,
+  },
   graceMinutes: {
     type: Number,
     min: 0,

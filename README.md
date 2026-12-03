@@ -42,7 +42,7 @@ Some real-world actions require user-controlled external services and should be 
 - Secure registration, login, logout, password reset, and profile/password management
 - Account-level email preferences for leave updates, shift-based attendance reminders, and weekly summaries
 - Guided onboarding with administrator-configured departments and shift selection
-- Attendance check-in and check-out with office geofence, shift rules, lateness calculation, and attendance history. Office attendance is automatic only when both the administrator-configured public IPv4/IPv6 range and GPS radius match. If exactly one matches, the punch is rejected without changing attendance. If neither matches, employees can confirm remote work; the attendance is recorded with its normal present/late timing and remains excluded from final totals until an administrator approves the completed day.
+- Attendance check-in and check-out with office geofence, shift rules, lateness calculation, and attendance history. Administrators can require both the configured public IPv4/IPv6 range and GPS radius, or disable network verification and use GPS distance only. In GPS-only mode, employees within the radius are recorded normally; employees outside it can request remote attendance approval. In dual-signal mode, if exactly one signal matches, the punch is rejected; if neither matches, employees can confirm remote work. Remote attendance remains excluded from final totals until an administrator approves the completed day.
 - WhatsApp attendance sharing after successful check-in or check-out
 - Leave balance, leave request, cancellation, and request-status tracking
 - Holiday and personal calendar views

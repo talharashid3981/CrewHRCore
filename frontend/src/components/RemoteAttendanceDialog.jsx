@@ -1,6 +1,10 @@
 import { useEffect, useRef } from "react";
 
-export default function RemoteAttendanceDialog({ onCancel, onConfirm }) {
+export default function RemoteAttendanceDialog({
+  remoteConfirmationReason = "unverified_remote",
+  onCancel,
+  onConfirm,
+}) {
   const cancelButtonRef = useRef(null);
 
   useEffect(() => {
@@ -30,8 +34,9 @@ export default function RemoteAttendanceDialog({ onCancel, onConfirm }) {
           className="mt-2 text-sm leading-6 text-slate-600"
           id="remote-attendance-description"
         >
-          Neither your office network nor GPS location matched the office
-          requirements. Are you working remotely? If you continue, this
+          {remoteConfirmationReason === "outside_office_radius"
+            ? "Your GPS location is outside the configured office radius. Are you working remotely?"
+            : "Neither your office network nor GPS location matched the office requirements. Are you working remotely?"} If you continue, this
           attendance will be sent for administrator approval and will not count
           in final totals until approved.
         </p>

@@ -275,6 +275,7 @@ export default function AttendancePage({ embedded = false }) {
         setRemotePrompt({
           action,
           coordinates: result.coordinates,
+          remoteConfirmationReason: result.remoteConfirmationReason,
         });
         return;
       }
@@ -737,6 +738,7 @@ export default function AttendancePage({ embedded = false }) {
       </section>
       {remotePrompt && (
         <RemoteAttendanceDialog
+          remoteConfirmationReason={remotePrompt.remoteConfirmationReason}
           onCancel={() => setRemotePrompt(null)}
           onConfirm={confirmRemoteAttendance}
         />

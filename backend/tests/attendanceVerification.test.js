@@ -33,3 +33,25 @@ test("both failing checks require confirmation before remote attendance is accep
     remoteWorkConfirmed: true,
   }), { allowed: true, remote: true });
 });
+
+test("GPS-only attendance ignores the office network when location is inside the radius", () => {
+  assert.deepEqual(decideAttendanceVerification({
+    networkVerificationEnabled: false,
+    officeNetwork: false,
+    gpsMatched: true,
+  }), { allowed: true, remote: false });
+});
+
+test("GPS-only attendance asks for remote confirmation outside the office radius", () => {
+  assert.deepEqual(decideAttendanceVerification({
+    networkVerificationEnabled: false,
+    officeNetwork: false,
+    gpsMatched: false,
+  }), { allowed: false, confirmationRequired: true });
+  assert.deepEqual(decideAttendanceVerification({
+    networkVerificationEnabled: false,
+    officeNetwork: false,
+    gpsMatched: false,
+    remoteWorkConfirmed: true,
+  }), { allowed: true, remote: true });
+});
