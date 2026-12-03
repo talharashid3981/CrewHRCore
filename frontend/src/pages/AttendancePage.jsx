@@ -20,6 +20,7 @@ import {
 } from "../api/auth.api";
 import { useAuth } from "../context/AuthContext";
 import TodayAttendanceCard from "../components/TodayAttendanceCard";
+import RemoteAttendanceDialog from "../components/RemoteAttendanceDialog";
 import { submitAttendanceAction } from "./attendanceAction";
 import useToastMessage from "../hooks/useToastMessage";
 import useAttendanceWhatsApp from "../hooks/useAttendanceWhatsApp";
@@ -38,6 +39,7 @@ const statusClass = {
   absent: "bg-red-50 text-red-700 ring-red-200",
   holiday: "bg-violet-50 text-violet-800 ring-violet-200",
   "missing-check-out": "bg-red-50 text-red-700 ring-red-200",
+  pending: "bg-orange-50 text-orange-700 ring-orange-200",
 };
 
 const dateInput = (date) => dayjs(date).tz(zone).format("YYYY-MM-DD");
@@ -70,6 +72,7 @@ export default function AttendancePage({ embedded = false }) {
   const [loading, setLoading] = useState(true);
   const [historyLoading, setHistoryLoading] = useState(true);
   const [working, setWorking] = useState(false);
+  const [remotePrompt, setRemotePrompt] = useState(null);
   const [error, setError] = useState("");
   const [historyError, setHistoryError] = useState("");
   const [notice, setNotice] = useState("");
@@ -217,11 +220,13 @@ export default function AttendancePage({ embedded = false }) {
   const distanceMeters = location?.distance;
   const locationVerified =
     Number.isFinite(distanceMeters) && distanceMeters <= radiusMeters;
-  const locationTitle = locationVerified
-    ? "You are inside the office radius"
-    : distanceMeters !== undefined
-      ? "You are outside the office radius"
-      : "Check in to verify your location";
+  const locationTitle = today?.record?.attendanceApprovalStatus === "pending"
+    ? "Remote attendance submitted for administrator approval"
+    : locationVerified
+      ? "You are inside the office radius"
+      : distanceMeters !== undefined
+        ? "You are outside the office radius"
+        : "Check in to verify your location";
   const permissionLabel =
     permission === "granted"
       ? "Allowed"
@@ -255,12 +260,8 @@ export default function AttendancePage({ embedded = false }) {
     if (nextTo) setTo(nextTo);
   };
 
-  const locateAndSubmit = async (action) => {
+  const locateAndSubmit = async (action, options) => {
     if (workingRef.current) return;
-    if (!navigator.geolocation) {
-      setError("Your browser does not support GPS location.");
-      return;
-    }
 
     workingRef.current = true;
     setWorking(true);
@@ -269,9 +270,15 @@ export default function AttendancePage({ embedded = false }) {
     setNotice("");
 
     try {
-      const result = await submitAttendanceAction(action);
+      const result = await submitAttendanceAction(action, options);
+      if (result.remoteConfirmationRequired) {
+        setRemotePrompt({ action, coordinates: result.coordinates });
+        return;
+      }
       setNotice(result.message);
-      await shareAttendance(action, result.attendance);
+      if (result.attendance.attendanceApprovalStatus !== "pending") {
+        await shareAttendance(action, result.attendance);
+      }
       try {
         await Promise.all([loadToday(), loadHistory()]);
       } catch {
@@ -283,6 +290,16 @@ export default function AttendancePage({ embedded = false }) {
       workingRef.current = false;
       setWorking(false);
     }
+  };
+
+  const confirmRemoteAttendance = () => {
+    if (!remotePrompt) return;
+    const prompt = remotePrompt;
+    setRemotePrompt(null);
+    void locateAndSubmit(prompt.action, {
+      coordinates: prompt.coordinates,
+      remoteWorkConfirmed: true,
+    });
   };
 
   const signOut = async () => {
@@ -298,7 +315,12 @@ export default function AttendancePage({ embedded = false }) {
           attendance={today?.record}
           leave={today?.leave}
           date={today?.date}
-          status={today?.record?.status || today?.status || "pending"}
+          status={
+            today?.record?.provisionalStatus ||
+            today?.record?.status ||
+            today?.status ||
+            "pending"
+          }
           workedMinutes={
             today?.record?.date === currentDate &&
             today?.record?.checkIn &&
@@ -583,9 +605,12 @@ export default function AttendancePage({ embedded = false }) {
                   const recordStatus = record.missingCheckOut
                     ? "missing-check-out"
                     : record.status;
-                  const recordStatusLabel = record.leaveDays
-                    ? `${recordStatus.replaceAll("-", " ")} · ${record.leaveDays} leave day${record.leaveDays === 1 ? "" : "s"}${record.leavePeriod ? ` (${record.leavePeriod})` : ""}`
+                  const recordStatusText = record.attendanceApprovalStatus === "pending"
+                    ? `${(record.provisionalStatus || "attendance").replaceAll("-", " ")} · pending approval`
                     : recordStatus.replaceAll("-", " ");
+                  const recordStatusLabel = record.leaveDays
+                    ? `${recordStatusText} · ${record.leaveDays} leave day${record.leaveDays === 1 ? "" : "s"}${record.leavePeriod ? ` (${record.leavePeriod})` : ""}`
+                    : recordStatusText;
                   const recordLocation =
                     record.checkOutLocation || record.checkInLocation;
                   const recordMinutes =
@@ -707,6 +732,12 @@ export default function AttendancePage({ embedded = false }) {
           </div>
         </div>
       </section>
+      {remotePrompt && (
+        <RemoteAttendanceDialog
+          onCancel={() => setRemotePrompt(null)}
+          onConfirm={confirmRemoteAttendance}
+        />
+      )}
     </>
   );
 

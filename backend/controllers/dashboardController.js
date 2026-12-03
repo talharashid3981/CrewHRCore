@@ -43,6 +43,8 @@ export const dashboardAdmin = async (req, res) => {
       recentProfiles,
       recentLeaves,
       recentAttendance,
+      pendingRemoteCount,
+      pendingRemoteAttendance,
     ] = await Promise.all([
       userModel.countDocuments({ role: "employee" }),
       userModel.aggregate([
@@ -101,7 +103,17 @@ export const dashboardAdmin = async (req, res) => {
         date: { $gte: attendanceFrom, $lte: date },
         checkIn: { $exists: true },
       }).populate("employee", "name profilePic")
-        .select("employee status date checkIn lateMinutes").sort({ checkIn: -1 }).limit(8).lean(),
+        .select("employee status date checkIn lateMinutes networkVerification attendanceApprovalStatus").sort({ checkIn: -1 }).limit(8).lean(),
+      attendanceModel.countDocuments({
+        networkVerification: "remote",
+        attendanceApprovalStatus: "pending",
+      }),
+      attendanceModel.find({
+        networkVerification: "remote",
+        attendanceApprovalStatus: "pending",
+      }).populate("employee", "name profilePic department")
+        .select("employee date checkIn checkOut status lateMinutes workedMinutes")
+        .sort({ checkIn: -1 }).limit(10).lean(),
     ]);
 
     const counts = Object.fromEntries(statusCounts.map(({ _id, count }) => [_id, count]));
@@ -116,7 +128,12 @@ export const dashboardAdmin = async (req, res) => {
     const lateRows = eligibleTodayRows.filter(({ resolved }) => resolved?.status === "late");
     const absentRows = eligibleTodayRows.filter(({ resolved }) => resolved?.status === "absent");
     const onLeaveRows = eligibleTodayRows.filter(({ resolved }) => resolved?.status === "leave");
-    const notCheckedInRows = eligibleTodayRows.filter(({ resolved }) => resolved?.status === "pending");
+    const pendingApprovalRows = eligibleTodayRows.filter(({ resolved }) =>
+      resolved?.status === "pending" && resolved.attendance?.attendanceApprovalStatus === "pending",
+    );
+    const notCheckedInRows = eligibleTodayRows.filter(({ resolved }) =>
+      resolved?.status === "pending" && !resolved.attendance?.checkIn,
+    );
     const expectedRows = eligibleTodayRows.filter(({ resolved }) =>
       ["present", "late", "absent", "pending"].includes(resolved?.status),
     );
@@ -211,13 +228,18 @@ export const dashboardAdmin = async (req, res) => {
       }
     }
     for (const record of recentAttendance) {
+      const approvalPending = record.attendanceApprovalStatus === "pending";
       activities.push({
         id: `attendance-${record._id}`,
-        kind: record.status === "late" ? "late" : "attendance",
+        kind: approvalPending ? "pending" : record.status === "late" ? "late" : "attendance",
         name: record.employee?.name || "Employee",
-        title: `${record.employee?.name || "Employee"} checked in`,
+        title: approvalPending
+          ? `${record.employee?.name || "Employee"} submitted remote attendance`
+          : `${record.employee?.name || "Employee"} checked in`,
         profilePic: record.employee?.profilePic,
-        detail: record.status === "late"
+        detail: approvalPending
+          ? "Pending administrator approval"
+          : record.status === "late"
           ? `Late · ${record.lateMinutes || 0} minutes`
           : `On time · ${record.date}`,
         timestamp: record.checkIn,
@@ -249,6 +271,7 @@ export const dashboardAdmin = async (req, res) => {
         late: dayType === "working" ? lateRows.length : 0,
         absent: dayType === "working" ? absentRows.length : 0,
         notCheckedIn: dayType === "working" ? notCheckedInRows.length : 0,
+        pendingApproval: dayType === "working" ? pendingApprovalRows.length : 0,
         onLeave: dayType === "working" ? onLeaveRows.length : 0,
         holiday: holiday?.name || null,
       },
@@ -277,6 +300,22 @@ export const dashboardAdmin = async (req, res) => {
         .sort((left, right) => right.total - left.total || left.name.localeCompare(right.name))
         .slice(0, 8),
       activities: activities.slice(0, 20),
+      remoteApprovals: {
+        count: pendingRemoteCount,
+        items: pendingRemoteAttendance.map((record) => ({
+          id: record._id,
+          employee: record.employee?.name || "Employee",
+          profilePic: record.employee?.profilePic,
+          department: record.employee?.department || "",
+          date: record.date,
+          checkIn: record.checkIn,
+          checkOut: record.checkOut || null,
+          status: record.status,
+          lateMinutes: record.lateMinutes || 0,
+          workedMinutes: record.workedMinutes,
+          readyForReview: Boolean(record.checkOut),
+        })),
+      },
       automation: automationState
         ? { lastRunAt: automationState.updatedAt, lastProcessedDate: automationState.lastProcessedDate }
         : null,
@@ -305,8 +344,13 @@ export const dashboardToday = async (req, res) => {
     const late = checkedIn.filter(({ resolved }) => resolved.status === "late");
     const absent = eligibleTodayRows.filter(({ resolved }) => resolved?.status === "absent");
     const onLeave = eligibleTodayRows.filter(({ resolved }) => resolved?.status === "leave");
+    const pendingRemote = eligibleTodayRows.filter(({ resolved }) =>
+      resolved?.status === "pending" && resolved.attendance?.attendanceApprovalStatus === "pending",
+    );
     const inOffice = checkedIn.filter(({ resolved }) => !resolved.attendance?.checkOut);
-    const notCheckedInYet = eligibleTodayRows.filter(({ resolved }) => resolved?.status === "pending");
+    const notCheckedInYet = eligibleTodayRows.filter(({ resolved }) =>
+      resolved?.status === "pending" && !resolved.attendance?.checkIn,
+    );
     const expectedRows = eligibleTodayRows.filter(({ resolved }) =>
       ["present", "late", "absent", "pending"].includes(resolved?.status),
     );
@@ -316,8 +360,9 @@ export const dashboardToday = async (req, res) => {
       absent: absent.map(({ employee }) => ({ id: employee._id, name: employee.name })),
       onLeave: onLeave.map(({ employee }) => ({ id: employee._id, name: employee.name })),
       notCheckedInYet: notCheckedInYet.map(({ employee }) => ({ id: employee._id, name: employee.name })),
+      pendingRemote: pendingRemote.map(({ employee }) => ({ id: employee._id, name: employee.name })),
     };
-    return res.json({ success: true, date, dayType, holiday: holiday ? { name: holiday.name, date: holiday.date } : null, expected: dayType === "working" ? expectedRows.length : 0, checkedIn: dayType === "working" ? checkedIn.length : 0, late: dayType === "working" ? late.length : 0, absent: dayType === "working" ? absent.length : 0, inOffice: dayType === "working" ? inOffice.length : 0, onLeave: dayType === "working" ? onLeave.length : 0, notCheckedInYet: dayType === "working" ? notCheckedInYet.length : 0, pendingOnboarding, pendingLeaveRequests, missingCheckOuts: missingRows.length, missingCheckOutList: missingRows.map((row) => ({ id: row.employee?._id, name: row.employee?.name, date: row.date })), lists });
+    return res.json({ success: true, date, dayType, holiday: holiday ? { name: holiday.name, date: holiday.date } : null, expected: dayType === "working" ? expectedRows.length : 0, checkedIn: dayType === "working" ? checkedIn.length : 0, late: dayType === "working" ? late.length : 0, absent: dayType === "working" ? absent.length : 0, inOffice: dayType === "working" ? inOffice.length : 0, onLeave: dayType === "working" ? onLeave.length : 0, notCheckedInYet: dayType === "working" ? notCheckedInYet.length : 0, pendingApproval: dayType === "working" ? pendingRemote.length : 0, pendingOnboarding, pendingLeaveRequests, missingCheckOuts: missingRows.length, missingCheckOutList: missingRows.map((row) => ({ id: row.employee?._id, name: row.employee?.name, date: row.date })), lists });
   } catch (error) { console.error("Dashboard today failed:", error); return res.status(500).json({ success: false, message: "Internal server error" }); }
 };
 

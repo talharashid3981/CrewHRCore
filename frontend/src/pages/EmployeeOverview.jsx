@@ -18,6 +18,7 @@ import {
   getDashboardMe,
 } from "../api/auth.api";
 import TodayAttendanceCard from "../components/TodayAttendanceCard";
+import RemoteAttendanceDialog from "../components/RemoteAttendanceDialog";
 import { submitAttendanceAction } from "./attendanceAction";
 import useToastMessage from "../hooks/useToastMessage";
 import useAttendanceWhatsApp from "../hooks/useAttendanceWhatsApp";
@@ -80,6 +81,7 @@ export default function EmployeeOverview({ onNavigate = () => {} }) {
   const [attendanceActionError, setAttendanceActionError] = useState("");
   const [attendanceNotice, setAttendanceNotice] = useState("");
   const [attendanceWorking, setAttendanceWorking] = useState(false);
+  const [remotePrompt, setRemotePrompt] = useState(null);
   useToastMessage(error, "error");
   useToastMessage(historyError, "error");
   useToastMessage(attendanceActionError, "error");
@@ -130,7 +132,7 @@ export default function EmployeeOverview({ onNavigate = () => {} }) {
   }, []);
 
   const handleAttendanceAction = useCallback(
-    async (action) => {
+    async (action, options) => {
       if (
         (action !== "in" && action !== "out") ||
         attendanceWorkingRef.current
@@ -140,9 +142,15 @@ export default function EmployeeOverview({ onNavigate = () => {} }) {
       setAttendanceActionError("");
       setAttendanceNotice("");
       try {
-        const result = await submitAttendanceAction(action);
+        const result = await submitAttendanceAction(action, options);
+        if (result.remoteConfirmationRequired) {
+          setRemotePrompt({ action, coordinates: result.coordinates });
+          return;
+        }
         setAttendanceNotice(result.message || "Attendance updated.");
-        await shareAttendance(action, result.attendance);
+        if (result.attendance.attendanceApprovalStatus !== "pending") {
+          await shareAttendance(action, result.attendance);
+        }
         await Promise.all([
           loadDashboard(),
           loadHistory(),
@@ -159,6 +167,16 @@ export default function EmployeeOverview({ onNavigate = () => {} }) {
     },
     [loadAttendanceState, loadDashboard, loadHistory, shareAttendance],
   );
+
+  const confirmRemoteAttendance = () => {
+    if (!remotePrompt) return;
+    const prompt = remotePrompt;
+    setRemotePrompt(null);
+    void handleAttendanceAction(prompt.action, {
+      coordinates: prompt.coordinates,
+      remoteWorkConfirmed: true,
+    });
+  };
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -283,7 +301,12 @@ export default function EmployeeOverview({ onNavigate = () => {} }) {
           attendance={today?.record}
           leave={today?.leave}
           date={today?.date}
-          status={today?.record?.status || today?.status || "pending"}
+          status={
+            today?.record?.provisionalStatus ||
+            today?.record?.status ||
+            today?.status ||
+            "pending"
+          }
           workedMinutes={
             today?.record?.date === currentDate &&
             today?.record?.checkIn &&
@@ -338,6 +361,12 @@ export default function EmployeeOverview({ onNavigate = () => {} }) {
         records={recentRecords}
         now={now}
       />
+      {remotePrompt && (
+        <RemoteAttendanceDialog
+          onCancel={() => setRemotePrompt(null)}
+          onConfirm={confirmRemoteAttendance}
+        />
+      )}
     </section>
   );
 }

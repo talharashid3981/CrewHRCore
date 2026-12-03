@@ -9,6 +9,7 @@ import { addDays, compareDates } from "./leaveService.js";
 import { getKarachiDateString, isValidCalendarDate } from "../utils/calendar.js";
 import { isWeekend, toKarachiMoment } from "../utils/attendanceHelpers.js";
 import { expandHolidayDates, holidayRangeQuery } from "../utils/holidayCalendar.js";
+import { effectiveAttendanceStatus } from "../utils/attendanceApproval.js";
 
 let isClosing = false;
 
@@ -45,9 +46,13 @@ const leaveOn = (leaves, employeeId, date) => {
   const leave = leaveFor(leaves, employeeId, date);
   return Boolean(leave && leave.duration !== "half");
 };
-const resolvedStoredStatus = (row, leave) => leave?.duration === "half" && row?.status === "leave" && !row.checkIn
-  ? "absent"
-  : row?.status;
+const resolvedStoredStatus = (row, leave) => {
+  const approvalStatus = effectiveAttendanceStatus(row);
+  if (approvalStatus !== row?.status) return approvalStatus;
+  return leave?.duration === "half" && row?.status === "leave" && !row.checkIn
+    ? "absent"
+    : row?.status;
+};
 const halfDayInfo = (leave) => leave?.duration === "half"
   ? { leaveDays: 0.5, leavePeriod: leave.halfDayPeriod }
   : {};
@@ -191,7 +196,18 @@ export const resolveRange = async (employeeId, from, to) => {
       else status = isAttendanceDeadlinePassed(employee, date, leave, currentMoment) ? "absent" : "pending";
     }
     const attendance = status === "notEligible" ? null : row || (leave?.duration === "half" ? {} : null);
-    result.push({ date, status, attendance: attendance ? { ...attendance, status, ...halfDayInfo(leave) } : null });
+    result.push({
+      date,
+      status,
+      attendance: attendance ? {
+        ...attendance,
+        status,
+        ...(attendance.attendanceApprovalStatus === "pending"
+          ? { provisionalStatus: attendance.status }
+          : {}),
+        ...halfDayInfo(leave),
+      } : null,
+    });
   }
   return result;
 };
@@ -220,7 +236,18 @@ export const resolveRangeBulk = async (employees, from, to) => {
         else status = isAttendanceDeadlinePassed(employee, date, leave, currentMoment) ? "absent" : "pending";
       }
       const attendance = status === "notEligible" ? null : row || (leave?.duration === "half" ? {} : null);
-      employeeRows.push({ date, status, attendance: attendance ? { ...attendance, status, ...halfDayInfo(leave) } : null });
+      employeeRows.push({
+        date,
+        status,
+        attendance: attendance ? {
+          ...attendance,
+          status,
+          ...(attendance.attendanceApprovalStatus === "pending"
+            ? { provisionalStatus: attendance.status }
+            : {}),
+          ...halfDayInfo(leave),
+        } : null,
+      });
     }
     result.set(String(employee._id), employeeRows);
   }

@@ -30,9 +30,11 @@ export const summarizeResolved = (dailyRows) => {
       summary.leaveDays += 1;
     }
     if (day.status === "holiday") summary.holidays += 1;
-    summary.totalLateMinutes += day.attendance?.lateMinutes || 0;
-    summary.workedHours += (day.attendance?.workedMinutes || 0) / 60;
-    if (day.attendance?.missingCheckOut) summary.missingCheckOuts += 1;
+    if (day.status === "late") summary.totalLateMinutes += day.attendance?.lateMinutes || 0;
+    if (["present", "late"].includes(day.status)) {
+      summary.workedHours += (day.attendance?.workedMinutes || 0) / 60;
+      if (day.attendance?.missingCheckOut) summary.missingCheckOuts += 1;
+    }
   }
   const denominator = summary.present + summary.late + summary.absent;
   summary.attendancePercent = denominator ? Number((((summary.present + summary.late) / denominator) * 100).toFixed(2)) : 0;

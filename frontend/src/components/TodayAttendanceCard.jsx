@@ -40,6 +40,7 @@ export default function TodayAttendanceCard({
   const checkedIn = Boolean(attendance?.checkIn);
   const checkedOut = Boolean(attendance?.checkOut);
   const isWorking = checkedIn && !checkedOut;
+  const displayStatus = attendance?.provisionalStatus || status;
   const action = isWorking ? "out" : checkedOut ? "done" : "in";
   const actionLabel =
     action === "out"
@@ -53,13 +54,13 @@ export default function TodayAttendanceCard({
     (action === "in" && !canCheckIn) ||
     (action === "out" && !canCheckOut);
   const statusTone =
-    status === "late"
+    displayStatus === "late"
       ? "bg-amber-300"
-      : status === "present"
+      : displayStatus === "present"
         ? "bg-green-300"
-        : status === "absent"
+        : displayStatus === "absent"
           ? "bg-red-300"
-          : status === "weekend" || status === "holiday"
+          : displayStatus === "weekend" || displayStatus === "holiday"
             ? "bg-white/70"
             : "bg-purple-200";
 
@@ -93,7 +94,7 @@ export default function TodayAttendanceCard({
         </h2>
         <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-1 text-[12px] font-semibold capitalize ring-1 ring-white/25">
           <span className={`h-1.5 w-1.5 rounded-full ${statusTone}`} />
-          {formatStatus(status)}
+          {formatStatus(displayStatus)}
         </span>
       </div>
 
@@ -150,6 +151,11 @@ export default function TodayAttendanceCard({
           <p className="mt-1 inline-flex items-center gap-1 text-[12px] text-purple-100">
             <MapPin size={12} aria-hidden="true" />
             Inside office radius
+          </p>
+        )}
+        {attendance?.attendanceApprovalStatus === "pending" && (
+          <p className="mt-2 text-[12px] font-medium text-amber-100">
+            Remote attendance is pending administrator approval.
           </p>
         )}
       </div>

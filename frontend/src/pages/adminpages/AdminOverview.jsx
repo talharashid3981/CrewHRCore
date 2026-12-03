@@ -4,10 +4,12 @@ import {
   Check,
   Clock3,
   FileCheck2,
+  RefreshCw,
   Users,
   UserRoundCheck,
+  X,
 } from "lucide-react";
-import { getAdminDashboard } from "../../api/auth.api";
+import { getAdminDashboard, reviewRemoteAttendance } from "../../api/auth.api";
 import useToastMessage from "../../hooks/useToastMessage";
 import ProfileAvatar from "../../components/ProfileAvatar";
 
@@ -27,7 +29,10 @@ export default function AdminOverview({ onDataLoaded, onNavigate }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [reviewingRemoteId, setReviewingRemoteId] = useState("");
   useToastMessage(error, "error");
+  useToastMessage(notice, "success");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -47,6 +52,21 @@ export default function AdminOverview({ onDataLoaded, onNavigate }) {
     const timer = setTimeout(() => { void load(); }, 0);
     return () => clearTimeout(timer);
   }, [load]);
+
+  const handleRemoteReview = async (attendanceId, decision) => {
+    setReviewingRemoteId(attendanceId);
+    setError("");
+    setNotice("");
+    try {
+      const result = await reviewRemoteAttendance(attendanceId, decision);
+      setNotice(result.message);
+      await load();
+    } catch (requestError) {
+      setError(requestError.response?.data?.message || "Unable to review remote attendance.");
+    } finally {
+      setReviewingRemoteId("");
+    }
+  };
 
   if (loading && !data) return <DashboardLoading />;
   if (!data) return <div className="mt-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_8px_24px_rgba(15,23,42,.045)]">
@@ -109,6 +129,15 @@ export default function AdminOverview({ onDataLoaded, onNavigate }) {
       {metrics.map((metric) => <MetricCard key={metric.label} metric={metric} onClick={() => onNavigate(metric.action)} />)}
     </div>
 
+    <RemoteApprovalsPanel
+      approvals={data.remoteApprovals || { count: 0, items: [] }}
+      onNavigate={() => onNavigate("Attendance")}
+      onRefresh={() => void load()}
+      onReview={handleRemoteReview}
+      refreshing={loading}
+      reviewingId={reviewingRemoteId}
+    />
+
     <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1.42fr)_minmax(300px,1fr)]">
       <AttendancePanel
         attendance={attendance}
@@ -125,6 +154,106 @@ export default function AdminOverview({ onDataLoaded, onNavigate }) {
       <DepartmentPanel departments={data.departments} dayType={data.dayType} onNavigate={onNavigate} />
       <ActivityPanel activities={data.activities} className="lg:col-span-2 min-[1200px]:!col-span-1" />
     </div>
+  </section>;
+}
+
+function RemoteApprovalsPanel({ approvals, onNavigate, onRefresh, onReview, refreshing, reviewingId }) {
+  const items = approvals.items || [];
+
+  return <section className="mt-4 min-w-0 rounded-2xl border border-orange-200 bg-white p-4 shadow-[0_8px_24px_rgba(15,23,42,.045)] sm:p-5">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h2 className="font-['Poppins',sans-serif] text-[18px] font-semibold tracking-[-.2px] text-slate-900">
+          Remote attendance approvals
+        </h2>
+        <p className="mt-1 text-[13px] text-slate-600">
+          Pending records are excluded from attendance totals until approved.
+        </p>
+      </div>
+      <div className="flex items-center gap-2">
+        <span className="rounded-full bg-orange-50 px-3 py-1 text-sm font-semibold text-orange-800 ring-1 ring-orange-200">
+          {numberFormat.format(approvals.count)} pending
+        </span>
+        <button
+          aria-label="Refresh remote attendance approvals"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-600 disabled:opacity-50"
+          disabled={refreshing}
+          onClick={onRefresh}
+          type="button"
+        >
+          <RefreshCw className={refreshing ? "animate-spin" : ""} size={13} />
+          Refresh
+        </button>
+      </div>
+    </div>
+
+    {items.length ? (
+      <div className="mt-3 divide-y divide-slate-100">
+        {items.map((item) => (
+          <div className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center" key={item.id}>
+            <ProfileAvatar
+              className="size-10 shrink-0 bg-violet-100 font-['Poppins',sans-serif] text-xs font-semibold text-violet-800"
+              name={item.employee}
+              src={item.profilePic}
+            />
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-semibold text-slate-900">{item.employee}</p>
+              <p className="mt-0.5 text-xs text-slate-600">
+                {formatDate(item.date)} · {formatTime(item.checkIn)} – {item.checkOut ? formatTime(item.checkOut) : "Awaiting check-out"}
+                {item.department ? ` · ${item.department}` : ""}
+              </p>
+              <p className="mt-1 text-xs font-medium text-orange-800">
+                {!item.readyForReview
+                  ? "Remote check-in · waiting for check-out"
+                  : item.status === "late"
+                    ? `Late · ${numberFormat.format(item.lateMinutes)} minutes`
+                    : `On time · ${formatMinutes(item.workedMinutes)} worked`}
+              </p>
+            </div>
+            {item.readyForReview ? (
+              <div className="flex shrink-0 gap-2">
+                <button
+                  className="rounded-lg bg-green-700 px-3 py-2 text-xs font-semibold text-white hover:bg-green-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-700 disabled:opacity-50"
+                  disabled={Boolean(reviewingId)}
+                  onClick={() => void onReview(item.id, "approved")}
+                  type="button"
+                >
+                  {reviewingId === item.id ? "Saving…" : "Approve"}
+                </button>
+                <button
+                  aria-label={`Reject ${item.employee}'s remote attendance`}
+                  className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 disabled:opacity-50"
+                  disabled={Boolean(reviewingId)}
+                  onClick={() => void onReview(item.id, "rejected")}
+                  type="button"
+                >
+                  <X size={13} /> Reject
+                </button>
+              </div>
+            ) : (
+              <span className="shrink-0 rounded-lg bg-slate-100 px-3 py-2 text-xs font-medium text-slate-600">
+                Awaiting check-out
+              </span>
+            )}
+          </div>
+        ))}
+        {approvals.count > items.length && (
+          <div className="pt-3 text-right">
+            <button
+              className="rounded-lg px-3 py-2 text-xs font-semibold text-violet-800 hover:bg-violet-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-600"
+              onClick={onNavigate}
+              type="button"
+            >
+              View all {numberFormat.format(approvals.count)} records
+            </button>
+          </div>
+        )}
+      </div>
+    ) : (
+      <p className="mt-4 rounded-xl bg-slate-50 px-4 py-5 text-center text-sm text-slate-600">
+        No remote attendance is waiting for review.
+      </p>
+    )}
   </section>;
 }
 
@@ -151,6 +280,7 @@ function AttendancePanel({ attendance, dayType, date, attendanceRate, onClick })
     { label: "Late", value: attendance.late, color: "#B45309" },
     { label: "Absent", value: attendance.absent, color: "#B91C1C" },
     { label: "Not checked in", value: attendance.notCheckedIn, color: "#64748B" },
+    { label: "Pending approval", value: attendance.pendingApproval || 0, color: "#C2410C" },
     { label: "On leave", value: attendance.onLeave, color: "#7C3AED" },
   ];
   const segmentTotal = segments.reduce((sum, segment) => sum + segment.value, 0);
@@ -398,6 +528,12 @@ function formatTime(value) {
     hour12: false,
     timeZone: "Asia/Karachi",
   }).format(date);
+}
+
+function formatMinutes(value) {
+  if (!Number.isFinite(value)) return "—";
+  const minutes = Math.max(0, Math.floor(value));
+  return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
 }
 
 function formatAge(days) {

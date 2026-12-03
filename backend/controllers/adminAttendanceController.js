@@ -17,6 +17,9 @@ const correctionSchema = z.object({
   reason: z.enum(["employee_forgot", "technical_issue", "manual_adjustment"]),
   note: z.string().trim().max(500).optional().default(""),
 }).strict();
+const remoteReviewSchema = z.object({
+  decision: z.enum(["approved", "rejected"]),
+}).strict();
 
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -106,6 +109,7 @@ const getDayData = async (date) => {
       holiday: count("holiday"),
       weekend: weekend ? rows.length : 0,
       pending: count("pending"),
+      reviewPending: rows.filter(({ day }) => day.attendance?.attendanceApprovalStatus === "pending").length,
       notCheckedIn: count("absent") + count("pending"),
       checkedIn: count("present") + count("late"),
       openMissingCheckOutCount,
@@ -190,6 +194,9 @@ export const getAdminAttendanceDay = async (req, res) => {
       lateMinutes: day.attendance?.lateMinutes || 0,
       missingCheckOut: Boolean(day.attendance?.missingCheckOut),
       source: day.attendance?.source || null,
+      networkVerification: day.attendance?.networkVerification || "unverified",
+      attendanceApprovalStatus: day.attendance?.attendanceApprovalStatus || "not_required",
+      provisionalStatus: day.attendance?.provisionalStatus || null,
       leaveType: approvedLeave?.name || null,
       leaveDays: day.attendance?.leaveDays || approvedLeave?.days || 0,
       leavePeriod: day.attendance?.leavePeriod || approvedLeave?.period || null,
@@ -227,12 +234,14 @@ export const exportAdminAttendanceDay = async (req, res) => {
       return `"${safeText.replace(/"/g, '""')}"`;
     };
     const csvRows = [
-      ["Employee", "Email", "Department", "Status", "Check in", "Check out", "Worked minutes", "Leave days", "Leave period", "Recorded by"],
+      ["Employee", "Email", "Department", "Status", "Network verification", "Approval", "Check in", "Check out", "Worked minutes", "Leave days", "Leave period", "Recorded by"],
       ...rows.map(({ employee, day, approvedLeave }) => [
         employee.name,
         employee.email,
         employee.department || "",
         day.status,
+        day.attendance?.networkVerification || "unverified",
+        day.attendance?.attendanceApprovalStatus || "not_required",
         day.attendance?.checkIn ? new Date(day.attendance.checkIn).toISOString() : "",
         day.attendance?.checkOut ? new Date(day.attendance.checkOut).toISOString() : "",
         day.attendance?.workedMinutes ?? "",
@@ -309,5 +318,42 @@ export const correctMissingCheckOut = async (req, res) => {
   } catch (error) {
     console.error("Missing checkout correction failed:", error);
     return res.status(500).json({ success: false, message: "Unable to save the checkout correction" });
+  }
+};
+
+export const reviewRemoteAttendance = async (req, res) => {
+  const parsed = remoteReviewSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: parsed.error.issues[0]?.message || "Invalid attendance review" });
+  if (!objectIdPattern.test(req.params.attendanceId)) return res.status(400).json({ success: false, message: "Invalid attendance record" });
+  try {
+    const attendance = await attendanceModel.findOneAndUpdate(
+      {
+        _id: req.params.attendanceId,
+        networkVerification: "remote",
+        attendanceApprovalStatus: "pending",
+        checkOut: { $exists: true },
+      },
+      {
+        $set: {
+          attendanceApprovalStatus: parsed.data.decision,
+          attendanceReviewedBy: req.user._id,
+          attendanceReviewedAt: new Date(),
+        },
+      },
+      { new: true, runValidators: true },
+    );
+    if (!attendance) {
+      return res.status(409).json({
+        success: false,
+        message: "This remote attendance is incomplete, already reviewed, or no longer available",
+      });
+    }
+    return res.json({
+      success: true,
+      message: `Remote attendance ${parsed.data.decision}`,
+    });
+  } catch (error) {
+    console.error("Remote attendance review failed:", error);
+    return res.status(500).json({ success: false, message: "Unable to review remote attendance" });
   }
 };

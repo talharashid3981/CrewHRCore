@@ -24,6 +24,7 @@ import {
   correctMissingCheckOut,
   exportAdminAttendanceDay,
   getAdminAttendanceDay,
+  reviewRemoteAttendance,
   runAttendanceAutomation,
 } from "../../api/auth.api";
 import useToastMessage from "../../hooks/useToastMessage";
@@ -71,6 +72,7 @@ export default function AdminAttendanceAutomationPage({ onNavigate }) {
   const [correctionReason, setCorrectionReason] = useState(correctionReasons[0][0]);
   const [correctionNote, setCorrectionNote] = useState("");
   const [savingCorrection, setSavingCorrection] = useState(false);
+  const [reviewingAttendanceId, setReviewingAttendanceId] = useState("");
   const [missingTab, setMissingTab] = useState("yesterday");
 
   useEffect(() => {
@@ -180,6 +182,25 @@ export default function AdminAttendanceAutomationPage({ onNavigate }) {
     }
   };
 
+  const reviewRemote = async (row, decision) => {
+    if (!row.attendanceId || reviewingAttendanceId) return;
+    const verb = decision === "approved" ? "approve" : "reject";
+    if (!window.confirm(`Are you sure you want to ${verb} this completed remote attendance day for ${row.employee.name}?`)) return;
+    setReviewingAttendanceId(row.attendanceId);
+    setError("");
+    setNotice("");
+    try {
+      const result = await reviewRemoteAttendance(row.attendanceId, decision);
+      setNotice(result.message || `Remote attendance ${decision}.`);
+      setLoading(true);
+      setRefreshKey((key) => key + 1);
+    } catch (requestError) {
+      setError(requestError.response?.data?.message || "Unable to review remote attendance.");
+    } finally {
+      setReviewingAttendanceId("");
+    }
+  };
+
   const allMissing = data?.missingCheckOuts || [];
   const yesterday = shiftDate(date, -1);
   const yesterdayMissing = allMissing.filter((item) => item.date === yesterday);
@@ -190,7 +211,8 @@ export default function AdminAttendanceAutomationPage({ onNavigate }) {
     { key: "present", label: "Present", value: summary?.present || 0, color: "bg-green-700" },
     { key: "late", label: "Late", value: summary?.late || 0, color: "bg-amber-700" },
     { key: "absent", label: "Absent", value: summary?.absent || 0, color: "bg-red-700" },
-    { key: "notCheckedIn", label: "Not checked in", value: summary?.pending || 0, color: "bg-slate-400" },
+    { key: "notCheckedIn", label: "Not checked in", value: Math.max(0, (summary?.pending || 0) - (summary?.reviewPending || 0)), color: "bg-slate-400" },
+    { key: "reviewPending", label: "Remote review", value: summary?.reviewPending || 0, color: "bg-orange-500" },
     { key: "leave", label: "On leave", value: summary?.leave || 0, color: "bg-violet-600" },
   ];
   const totalStatCount = stats.reduce((total, item) => total + item.value, 0);
@@ -225,7 +247,7 @@ export default function AdminAttendanceAutomationPage({ onNavigate }) {
           <h2 className="min-w-0 font-['Poppins',sans-serif] text-[18px] font-semibold tracking-[-.2px] text-slate-900">{date === today ? "Today" : formatShortDate(date)}</h2>
           <p className="min-w-0 text-right text-xs text-slate-600">{summary?.totalEmployees ?? "—"} active employees <span className="text-slate-500">·</span> {summary?.updatedAt ? `updated ${formatClock(summary.updatedAt)}` : "no attendance updates"}</p>
         </div>
-        <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5 sm:gap-2">
+        <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6 sm:gap-2">
           {stats.map((item) => <div key={item.key} className="min-w-0">
             <p className="flex flex-wrap items-center gap-1.5 text-[13px] leading-4 text-slate-600"><i className={`size-2 shrink-0 rounded-full ${item.color}`} />{item.label}</p>
             <p className="mt-1 font-['Poppins',sans-serif] text-2xl font-semibold leading-none tracking-[-.4px] text-slate-900">{(loading || error) && !summary ? "—" : item.value}</p>
@@ -286,10 +308,10 @@ export default function AdminAttendanceAutomationPage({ onNavigate }) {
         <div className="px-3 pb-2 sm:px-4">
           {loading && !data ? <LoadingRows /> : data?.rows?.length ? <>
             <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 @min-[820px]/attendance-log:hidden">
-              {data.rows.map((row) => <AttendanceMobileCard key={row.employee.id} row={row} onCorrect={() => openCorrection(row)} />)}
+              {data.rows.map((row) => <AttendanceMobileCard key={row.employee.id} row={row} onCorrect={() => openCorrection(row)} onReview={(decision) => void reviewRemote(row, decision)} reviewing={reviewingAttendanceId === row.attendanceId} />)}
             </div>
             <div className="hidden overflow-x-auto @min-[820px]/attendance-log:block">
-              <table className="w-full min-w-[700px] border-separate border-spacing-0 text-left">
+              <table className="w-full min-w-[800px] border-separate border-spacing-0 text-left">
                 <thead>
                   <tr className="whitespace-nowrap border-b border-slate-200 bg-violet-50/60 text-xs font-semibold text-slate-700">
                     <th className="px-1.5 py-2.5">Employee</th>
@@ -298,7 +320,7 @@ export default function AdminAttendanceAutomationPage({ onNavigate }) {
                     <th className="px-1.5 py-2.5">Worked</th>
                     <th className="px-1.5 py-2.5">Status</th>
                     <th className="px-1.5 py-2.5">Recorded by</th>
-                    <th className="w-16 px-1.5 py-2.5 text-right" aria-label="Actions" />
+                    <th className="w-36 px-1.5 py-2.5 text-right" aria-label="Actions" />
                   </tr>
                 </thead>
                 <tbody>
@@ -316,9 +338,18 @@ export default function AdminAttendanceAutomationPage({ onNavigate }) {
                     <td className="border-t border-slate-100 px-2 py-2.5 text-[13px] text-slate-700">{formatTime(row.checkIn)}</td>
                     <td className="border-t border-slate-100 px-2 py-2.5 text-[13px] text-slate-700">{row.missingCheckOut ? <span className="text-amber-700">Missing</span> : formatTime(row.checkOut)}</td>
                     <td className="border-t border-slate-100 px-2 py-2.5 text-[13px] text-slate-700">{row.status === "leave" ? row.leaveType || "Approved leave" : <>{formatDuration(row.workedMinutes)}{row.leaveDays > 0 && <span className="block text-violet-800">{row.leaveDays} leave day{row.leaveDays === 1 ? "" : "s"}{row.leavePeriod ? ` · ${row.leavePeriod}` : ""}</span>}</>}</td>
-                    <td className="border-t border-slate-100 px-1.5 py-[7px]"><StatusBadge status={row.status} /></td>
+                    <td className="border-t border-slate-100 px-1.5 py-[7px]">
+                      <StatusBadge status={row.status} />
+                      {row.networkVerification === "remote" && <span className="mt-1 block text-[11px] text-orange-700">{row.attendanceApprovalStatus === "pending" ? `Remote · ${row.provisionalStatus || "attendance"} · approval pending` : `Remote · ${row.attendanceApprovalStatus}`}</span>}
+                    </td>
                     <td className="border-t border-slate-100 px-1.5 py-[7px]"><RecordedBy source={row.source} /></td>
-                    <td className="border-t border-slate-100 px-2 py-2.5 text-right">{row.missingCheckOut && row.attendanceId && <button type="button" onClick={() => openCorrection(row)} className="rounded-lg bg-violet-50 px-2.5 py-1.5 text-xs font-semibold text-violet-800 transition hover:bg-violet-100">Fix</button>}</td>
+                    <td className="border-t border-slate-100 px-2 py-2.5 text-right">
+                      {row.missingCheckOut && row.attendanceId && <button type="button" onClick={() => openCorrection(row)} className="rounded-lg bg-violet-50 px-2.5 py-1.5 text-xs font-semibold text-violet-800 transition hover:bg-violet-100">Fix</button>}
+                      {row.attendanceApprovalStatus === "pending" && row.networkVerification === "remote" && row.checkOut && <div className="mt-1 flex justify-end gap-1">
+                        <button type="button" disabled={Boolean(reviewingAttendanceId)} onClick={() => void reviewRemote(row, "approved")} className="rounded-lg bg-green-50 px-2 py-1 text-[11px] font-semibold text-green-700 transition hover:bg-green-100 disabled:opacity-50">{reviewingAttendanceId === row.attendanceId ? "Saving…" : "Approve"}</button>
+                        <button type="button" disabled={Boolean(reviewingAttendanceId)} onClick={() => void reviewRemote(row, "rejected")} className="rounded-lg bg-red-50 px-2 py-1 text-[11px] font-semibold text-red-700 transition hover:bg-red-100 disabled:opacity-50">Reject</button>
+                      </div>}
+                    </td>
                   </tr>)}
                 </tbody>
               </table>
@@ -418,10 +449,10 @@ function RulePill({ icon: Icon, children }) {
   return <span className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs text-slate-700"><Icon size={14} className="text-violet-800" />{children}</span>;
 }
 
-function AttendanceMobileCard({ row, onCorrect }) {
+function AttendanceMobileCard({ row, onCorrect, onReview, reviewing }) {
   const [expanded, setExpanded] = useState(false);
   const hasAttendanceDetails = Boolean(row.checkIn || row.checkOut || row.missingCheckOut || row.status === "leave" || row.leaveDays > 0 || (row.workedMinutes !== null && row.workedMinutes !== undefined));
-  const hasFooterContent = row.source || (row.missingCheckOut && row.attendanceId);
+  const hasFooterContent = row.source || (row.missingCheckOut && row.attendanceId) || row.networkVerification === "remote";
   const detailsId = `attendance-row-${row.employee.id}`;
   const compactSummary = row.missingCheckOut
     ? "Checkout missing"
@@ -449,7 +480,10 @@ function AttendanceMobileCard({ row, onCorrect }) {
         <MiniField label="Check out" value={row.missingCheckOut ? "Missing" : formatTime(row.checkOut)} />
         <MiniField label={row.leaveDays > 0 ? `${row.leaveDays}d leave` : "Worked"} value={row.status === "leave" ? row.leaveType || "Leave" : formatDuration(row.workedMinutes)} />
       </div> : <p className="text-xs text-slate-600">No time entry recorded for this date.</p>}
-      {hasFooterContent && <div className="mt-2 flex items-center justify-between"><RecordedBy source={row.source} />{row.missingCheckOut && row.attendanceId && <button type="button" onClick={onCorrect} className="rounded-lg bg-violet-50 px-2.5 py-1 text-xs font-semibold text-violet-800 transition hover:bg-violet-100">Fix check-out</button>}</div>}
+      {row.networkVerification === "remote" && <p className="mt-2 text-xs text-orange-700">{row.attendanceApprovalStatus === "pending" ? `Remote attendance · ${row.provisionalStatus || "pending"} · administrator approval pending` : `Remote attendance · ${row.attendanceApprovalStatus}`}</p>}
+      {hasFooterContent && <div className="mt-2 flex flex-wrap items-center justify-between gap-2"><RecordedBy source={row.source} />{row.missingCheckOut && row.attendanceId && <button type="button" onClick={onCorrect} className="rounded-lg bg-violet-50 px-2.5 py-1 text-xs font-semibold text-violet-800 transition hover:bg-violet-100">Fix check-out</button>}
+        {row.attendanceApprovalStatus === "pending" && row.networkVerification === "remote" && row.checkOut && <span className="flex gap-1"><button type="button" disabled={reviewing} onClick={() => onReview("approved")} className="rounded-lg bg-green-50 px-2.5 py-1 text-xs font-semibold text-green-700 transition hover:bg-green-100 disabled:opacity-50">{reviewing ? "Saving…" : "Approve"}</button><button type="button" disabled={reviewing} onClick={() => onReview("rejected")} className="rounded-lg bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700 transition hover:bg-red-100 disabled:opacity-50">Reject</button></span>}
+      </div>}
     </div>
   </article>;
 }

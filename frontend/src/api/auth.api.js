@@ -157,6 +157,9 @@ export const exportAdminAttendanceDay = (params = {}) =>
 export const correctMissingCheckOut = (attendanceId, data) =>
   api.post(`/admin/attendance/${attendanceId}/correct-checkout`, data).then((res) => res.data);
 
+export const reviewRemoteAttendance = (attendanceId, decision) =>
+  api.patch(`/admin/attendance/${attendanceId}/review-remote`, { decision }).then((res) => res.data);
+
 export const resolveAttendanceRange = (employeeId, params) =>
   api.get(`/admin/attendance/resolve/${employeeId}`, { params }).then((res) => res.data);
 

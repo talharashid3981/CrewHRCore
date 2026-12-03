@@ -36,6 +36,10 @@ const officeSettingsSchema = new mongoose.Schema({
     max: 1000,
     default: 100,
   },
+  attendanceAllowedIps: {
+    type: [{ type: String, trim: true }],
+    default: [],
+  },
   graceMinutes: {
     type: Number,
     min: 0,

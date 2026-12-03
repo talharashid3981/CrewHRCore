@@ -16,12 +16,19 @@ import {
   resolveDayStatus,
   resolveRange,
 } from "../services/automationService.js";
+import { isOfficeNetworkAddress } from "../utils/attendanceNetwork.js";
+import { effectiveAttendanceStatus } from "../utils/attendanceApproval.js";
+import { decideAttendanceVerification } from "../utils/attendanceVerification.js";
 
 const locationSchema = z.object({
-  lat: z.number().finite().min(-90).max(90),
-  lng: z.number().finite().min(-180).max(180),
-  accuracy: z.number().finite().nonnegative(),
-}).strict();
+  lat: z.number().finite().min(-90).max(90).optional(),
+  lng: z.number().finite().min(-180).max(180).optional(),
+  accuracy: z.number().finite().nonnegative().optional(),
+  remoteWorkConfirmed: z.boolean().optional(),
+}).strict().refine((location) => {
+  const provided = ["lat", "lng", "accuracy"].filter((key) => location[key] !== undefined);
+  return provided.length === 0 || provided.length === 3;
+}, "Provide latitude, longitude, and accuracy together");
 
 const dateRangeSchema = z.object({
   from: z.string().refine(isValidCalendarDate, "from must be a valid YYYY-MM-DD date").optional(),
@@ -57,7 +64,10 @@ const publicAttendance = (record) => record ? {
   date: record.date,
   checkIn: record.checkIn,
   checkOut: record.checkOut,
-  status: record.status,
+  status: effectiveAttendanceStatus(record),
+  provisionalStatus: record.attendanceApprovalStatus === "pending" ? record.status : undefined,
+  attendanceApprovalStatus: record.attendanceApprovalStatus,
+  networkVerification: record.networkVerification,
   missingCheckOut: record.missingCheckOut,
   lateMinutes: record.lateMinutes,
   checkInLocation: record.checkInLocation,
@@ -108,10 +118,20 @@ const checkShiftWindow = (user, moment, res) => {
   return true;
 };
 
-const verifyLocation = (location, settings, res) => {
+const evaluateLocation = (location, settings) => {
+  if (location.lat === undefined) {
+    return {
+      matched: false,
+      status: 400,
+      message: "GPS coordinates are required for attendance verification",
+    };
+  }
   if (location.accuracy > 100) {
-    res.status(422).json({ success: false, message: "GPS accuracy is too low. Move to an open area and try again." });
-    return null;
+    return {
+      matched: false,
+      status: 422,
+      message: "GPS accuracy is too low. Move to an open area and try again.",
+    };
   }
   const distance = haversineDistanceMeters(
     settings.latitude,
@@ -121,10 +141,52 @@ const verifyLocation = (location, settings, res) => {
   );
   const radiusMeters = settings.radiusMeters ?? 100;
   if (distance > radiusMeters) {
-    res.status(403).json({ success: false, message: `You are more than ${radiusMeters} meters away from the office` });
+    return {
+      matched: false,
+      status: 403,
+      message: `You are more than ${radiusMeters} meters away from the office`,
+      distance,
+    };
+  }
+  return { matched: true, distance };
+};
+
+const recordedLocation = (location, distance) => ({
+  lat: location.lat,
+  lng: location.lng,
+  accuracy: location.accuracy,
+  distance: Math.round(distance * 100) / 100,
+});
+
+const verifyAttendanceSignals = (req, location, settings, res) => {
+  const officeNetwork = isOfficeNetworkAddress(req.ip, settings.attendanceAllowedIps);
+  const gps = evaluateLocation(location, settings);
+  const decision = decideAttendanceVerification({
+    officeNetwork,
+    gpsMatched: gps.matched,
+    remoteWorkConfirmed: location.remoteWorkConfirmed,
+  });
+
+  if (decision.allowed) {
+    return { remote: decision.remote, distance: gps.distance };
+  }
+  if (decision.confirmationRequired) {
+    res.status(409).json({
+      success: false,
+      remoteConfirmationRequired: true,
+      message: "Neither your office network nor GPS location matched. Are you working remotely?",
+    });
     return null;
   }
-  return distance;
+  if (decision.mismatch === "gps") {
+    res.status(gps.status).json({ success: false, message: gps.message });
+  } else {
+    res.status(403).json({
+      success: false,
+      message: "Your GPS location matches the office, but your network is not on the office allowlist.",
+    });
+  }
+  return null;
 };
 
 export const getTodayAttendance = async (req, res) => {
@@ -206,8 +268,8 @@ export const checkIn = async (req, res) => {
       return res.status(409).json({ success: false, message: "You have already checked in today" });
     }
 
-    const distance = verifyLocation(parsed.data, settings, res);
-    if (distance === null) return;
+    const verification = verifyAttendanceSignals(req, parsed.data, settings, res);
+    if (!verification) return;
     const effectiveShiftStart = approvedLeave?.duration === "half" && approvedLeave.halfDayPeriod === "morning"
       ? (shiftStart + shiftEnd) / 2
       : shiftStart;
@@ -222,10 +284,17 @@ export const checkIn = async (req, res) => {
       lateMinutes: isLate ? Math.max(0, minuteOfDay - effectiveShiftStart) : 0,
       leaveDays: approvedLeave?.duration === "half" ? 0.5 : 0,
       ...(approvedLeave?.duration === "half" ? { leavePeriod: approvedLeave.halfDayPeriod } : {}),
-      checkInLocation: { ...parsed.data, distance: Math.round(distance * 100) / 100 },
+      networkVerification: verification.remote ? "remote" : "office",
+      attendanceApprovalStatus: verification.remote ? "pending" : "not_required",
+      ...(!verification.remote ? {
+        checkInLocation: recordedLocation(parsed.data, verification.distance),
+      } : {}),
     });
 
-    return res.status(201).json({ success: true, message: isLate ? "Check-in successful (late)" : "Check-in successful", attendance: publicAttendance(record) });
+    const message = !verification.remote
+      ? isLate ? "Check-in successful (late)" : "Check-in successful"
+      : "Remote check-in submitted for administrator approval";
+    return res.status(201).json({ success: true, message, attendance: publicAttendance(record) });
   } catch (error) {
     if (error?.code === 11000) return res.status(409).json({ success: false, message: "You have already checked in today" });
     console.error("Check-in failed:", error);
@@ -244,8 +313,9 @@ export const checkOut = async (req, res) => {
     if (!record) return res.status(409).json({ success: false, message: "No check-in record was found for today" });
     if (record.checkOut) return res.status(409).json({ success: false, message: "You have already checked out today" });
 
-    const distance = verifyLocation(parsed.data, settings, res);
-    if (distance === null) return;
+    const verification = verifyAttendanceSignals(req, parsed.data, settings, res);
+    if (!verification) return;
+    const remoteAttendance = record.networkVerification === "remote" || verification.remote;
     const checkoutTime = new Date();
     const approvedLeave = await getApprovedLeaveOn(req.user._id, date);
     const shiftStart = req.user.shiftStart ? parseTime(req.user.shiftStart) : null;
@@ -253,7 +323,13 @@ export const checkOut = async (req, res) => {
     const leaveMidpoint = shiftStart !== null && shiftEnd !== null ? (shiftStart + shiftEnd) / 2 : null;
     const actualWorkedMinutes = Math.floor((checkoutTime.getTime() - record.checkIn.getTime()) / 60000);
     record.checkOut = checkoutTime;
-    record.checkOutLocation = { ...parsed.data, distance: Math.round(distance * 100) / 100 };
+    if (!verification.remote) {
+      record.checkOutLocation = recordedLocation(parsed.data, verification.distance);
+    }
+    if (remoteAttendance) {
+      record.networkVerification = "remote";
+      record.attendanceApprovalStatus = "pending";
+    }
     record.workedMinutes = approvedLeave?.duration === "half" && approvedLeave.halfDayPeriod === "afternoon" && leaveMidpoint !== null
       ? Math.max(0, Math.min(actualWorkedMinutes, Math.floor(leaveMidpoint - toKarachiMoment(record.checkIn).totalMinutes)))
       : Math.max(0, actualWorkedMinutes);
@@ -263,7 +339,13 @@ export const checkOut = async (req, res) => {
     }
     await record.save();
 
-    return res.status(200).json({ success: true, message: "Check-out successful", attendance: publicAttendance(record) });
+    return res.status(200).json({
+      success: true,
+      message: remoteAttendance
+        ? "Remote attendance submitted for administrator approval"
+        : "Check-out successful",
+      attendance: publicAttendance(record),
+    });
   } catch (error) {
     console.error("Check-out failed:", error);
     return res.status(500).json({ success: false, message: "Internal server error" });

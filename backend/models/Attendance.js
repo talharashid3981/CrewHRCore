@@ -32,6 +32,23 @@ const attendanceSchema = new mongoose.Schema({
     default: "self",
     index: true,
   },
+  networkVerification: {
+    type: String,
+    enum: ["office", "remote", "unverified"],
+    default: "unverified",
+    index: true,
+  },
+  attendanceApprovalStatus: {
+    type: String,
+    enum: ["not_required", "pending", "approved", "rejected"],
+    default: "not_required",
+    index: true,
+  },
+  attendanceReviewedBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "User",
+  },
+  attendanceReviewedAt: { type: Date },
   missingCheckOut: { type: Boolean, default: false },
   lateMinutes: { type: Number, min: 0, default: 0 },
   leaveDays: { type: Number, min: 0, max: 1, default: 0 },
@@ -43,5 +60,6 @@ const attendanceSchema = new mongoose.Schema({
 
 attendanceSchema.index({ employee: 1, date: 1 }, { unique: true });
 attendanceSchema.index({ date: 1, status: 1 });
+attendanceSchema.index({ networkVerification: 1, attendanceApprovalStatus: 1, checkIn: -1 });
 
 export default mongoose.model("Attendance", attendanceSchema);

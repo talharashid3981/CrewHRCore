@@ -24,6 +24,7 @@ const defaultOffice = {
   latitude: "",
   longitude: "",
   radiusMeters: 100,
+  attendanceAllowedIps: "",
   graceMinutes: 15,
   amShiftStart: "09:00",
   amShiftEnd: "18:00",
@@ -48,6 +49,7 @@ const toForm = (settings = {}) => ({
   latitude: settings.latitude == null ? "" : String(settings.latitude),
   longitude: settings.longitude == null ? "" : String(settings.longitude),
   radiusMeters: settings.radiusMeters ?? defaultOffice.radiusMeters,
+  attendanceAllowedIps: (settings.attendanceAllowedIps || []).join("\n"),
   graceMinutes: settings.graceMinutes ?? defaultOffice.graceMinutes,
   amShiftStart: settings.amShiftStart || defaultOffice.amShiftStart,
   amShiftEnd: settings.amShiftEnd || defaultOffice.amShiftEnd,
@@ -68,6 +70,15 @@ const sameArray = (first, second) =>
 const coordinateLabel = (office) => hasCoordinates(office)
   ? `${Number(office.latitude).toFixed(6).replace(/\.?0+$/, "")}, ${Number(office.longitude).toFixed(6).replace(/\.?0+$/, "")}`
   : "Not configured";
+
+const isValidIPv4Range = (value) => {
+  const [address, prefix, ...extra] = value.split("/");
+  const octets = address.split(".");
+  return extra.length === 0
+    && octets.length === 4
+    && octets.every((octet) => /^(0|[1-9]\d{0,2})$/.test(octet) && Number(octet) <= 255)
+    && (prefix === undefined || /^(1[6-9]|2\d|3[0-2])$/.test(prefix));
+};
 
 const formatDistance = (meters) => meters >= 1000
   ? `${(meters / 1000).toFixed(2).replace(/\.?0+$/, "")} km`
@@ -114,6 +125,10 @@ const validationMessage = (office) => {
   if (office.departments.length > 100) return "A maximum of 100 departments can be configured.";
   if (office.departments.some((department) => !department.trim() || department.length > 100)) return "Department names must be between 1 and 100 characters.";
   if (new Set(office.departments.map((department) => department.toLocaleLowerCase())).size !== office.departments.length) return "Department names must be unique.";
+  const allowedIps = office.attendanceAllowedIps.split(/[\s,]+/).filter(Boolean);
+  if (allowedIps.length > 50) return "Configure no more than 50 office IP addresses or ranges.";
+  if (allowedIps.some((address) => !isValidIPv4Range(address))) return "Enter valid IPv4 addresses or CIDR ranges.";
+  if (new Set(allowedIps).size !== allowedIps.length) return "Office IP addresses and ranges must be unique.";
   return "";
 };
 
@@ -257,6 +272,7 @@ export default function AdminOfficeSettingsPage({ embedded = false, onNavigate }
     if (!sameCoordinates(office, savedOffice)) changes.push("location");
     if (office.radiusMeters !== savedOffice.radiusMeters) changes.push("geofence radius");
     if (office.graceMinutes !== savedOffice.graceMinutes) changes.push("grace period");
+    if (office.attendanceAllowedIps.trim() !== savedOffice.attendanceAllowedIps.trim()) changes.push("office network IP ranges");
     if (office.amShiftStart !== savedOffice.amShiftStart || office.amShiftEnd !== savedOffice.amShiftEnd) changes.push("AM shift times");
     if (office.pmShiftStart !== savedOffice.pmShiftStart || office.pmShiftEnd !== savedOffice.pmShiftEnd) changes.push("PM shift times");
     if (!sameArray(office.weekendDays, savedOffice.weekendDays)) changes.push("weekend days");
@@ -367,6 +383,7 @@ export default function AdminOfficeSettingsPage({ embedded = false, onNavigate }
         latitude: coordinateValue(office.latitude),
         longitude: coordinateValue(office.longitude),
         radiusMeters: office.radiusMeters,
+        attendanceAllowedIps: office.attendanceAllowedIps.split(/[\s,]+/).filter(Boolean),
         graceMinutes: office.graceMinutes,
         amShiftStart: office.amShiftStart,
         amShiftEnd: office.amShiftEnd,
@@ -578,6 +595,19 @@ export default function AdminOfficeSettingsPage({ embedded = false, onNavigate }
                   <div className="mt-1 flex justify-between text-xs text-slate-600"><span>20 m</span><span>1,000 m</span></div>
                   <p className="mt-1.5 flex items-start gap-1.5 text-xs leading-[1.5] text-slate-600"><MapPin size={14} className="mt-0.5 shrink-0" />Employees must be within this distance of the saved office location to check in.</p>
 
+                  <label className="mt-4 block text-[14px] font-semibold text-slate-700" htmlFor="attendance-allowed-ips">
+                    Trusted office public IPv4 addresses or CIDR ranges
+                    <textarea
+                      id="attendance-allowed-ips"
+                      rows={3}
+                      value={office.attendanceAllowedIps}
+                      onChange={(event) => updateField("attendanceAllowedIps", event.target.value)}
+                      placeholder="One public IPv4 address or CIDR range (/16 to /32) per line"
+                      className="mt-1.5 w-full resize-y rounded-xl border border-slate-400 bg-[#FBFAFF] px-3 py-2 text-[14px] font-normal text-slate-800 outline-none transition focus:border-violet-600 focus:bg-white focus:ring-4 focus:ring-violet-500/15"
+                    />
+                  </label>
+                  <p className="mt-1.5 flex items-start gap-1.5 text-xs leading-[1.5] text-slate-600"><LockKeyhole size={14} className="mt-0.5 shrink-0 text-violet-800" />One address or CIDR range (/16 to /32) per line. Use your office internet&apos;s public egress IP, not a private LAN address. Only punches from these networks are automatically accepted; other punches require administrator approval. If empty, all punches require approval.</p>
+
                   <label className="mt-3 flex items-center justify-between gap-3 text-[14px] font-semibold text-slate-700" htmlFor="office-grace">
                     Grace period
                     <span className="rounded-lg border border-slate-300 bg-[#FBFAFF] px-3 py-1.5 font-['Poppins',sans-serif] text-[14px] font-semibold text-slate-800">{office.graceMinutes} min</span>
@@ -698,6 +728,7 @@ export default function AdminOfficeSettingsPage({ embedded = false, onNavigate }
                 </div>
               )}
               {changedFields.includes("geofence radius") && <ChangeRow label="Geofence radius" before={`${savedOffice.radiusMeters} m`} after={`${office.radiusMeters} m`} />}
+              {changedFields.includes("office network IP ranges") && <ChangeRow label="Trusted office IP ranges" before={savedOffice.attendanceAllowedIps.trim() || "None"} after={office.attendanceAllowedIps.trim() || "None (all punches require approval)"} />}
               {changedFields.includes("grace period") && (
                 <div className="py-2.5">
                   <ChangeRow label="Grace period" before={`${savedOffice.graceMinutes} min`} after={`${office.graceMinutes} min`} />

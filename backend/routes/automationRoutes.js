@@ -1,7 +1,7 @@
 import express from "express";
 import { authorize, protect, requireApproved } from "../middleware/auth.js";
 import { dailyCloseController, recomputeAttendanceController, resolveAttendanceRangeController, runAttendanceAutomationController } from "../controllers/automationController.js";
-import { correctMissingCheckOut, exportAdminAttendanceDay, getAdminAttendanceDay } from "../controllers/adminAttendanceController.js";
+import { correctMissingCheckOut, exportAdminAttendanceDay, getAdminAttendanceDay, reviewRemoteAttendance } from "../controllers/adminAttendanceController.js";
 
 const router = express.Router();
 router.post("/daily-close", dailyCloseController);
@@ -11,4 +11,5 @@ router.get("/resolve/:employeeId", protect, requireApproved, authorize("admin"),
 router.get("/day", protect, requireApproved, authorize("admin"), getAdminAttendanceDay);
 router.get("/export", protect, requireApproved, authorize("admin"), exportAdminAttendanceDay);
 router.post("/:attendanceId/correct-checkout", protect, requireApproved, authorize("admin"), correctMissingCheckOut);
+router.patch("/:attendanceId/review-remote", protect, requireApproved, authorize("admin"), reviewRemoteAttendance);
 export default router;

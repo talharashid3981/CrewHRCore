@@ -267,6 +267,8 @@ export const getMeController = async (req, res) => {
 };
 
 export const logOutController = async (req, res) => {
+  req.user.tokenVersion += 1;
+  await req.user.save();
   res.clearCookie(authCookieName, authCookieOptions(false));
   res.clearCookie("token", authCookieOptions(false));
   return res.status(200).json({ success: true, message: "Logout successful" });

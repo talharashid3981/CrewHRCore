@@ -11,7 +11,7 @@ router.post("/register", publicAuthLimiter, registerController)
 router.post("/login", publicAuthLimiter, loginController)
 router.post("/forgot-password", publicAuthLimiter, forgotPasswordController)
 router.post("/reset-password", publicAuthLimiter, resetPasswordController)
-router.post("/logout", logOutController)
+router.post("/logout", protect, logOutController)
 
 
 export default router

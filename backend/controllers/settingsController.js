@@ -6,6 +6,7 @@ import holidayModel from "../models/Holiday.js";
 import { getKarachiDateString, isValidCalendarDate } from "../utils/calendar.js";
 import { holidayEnd, holidayRangeQuery, holidayStart } from "../utils/holidayCalendar.js";
 import { shiftSchedulesFrom } from "../utils/shiftSchedules.js";
+import { isValidIPv4Range } from "../utils/attendanceNetwork.js";
 
 const timeRegex = /^([01]\d|2[0-3]):[0-5]\d$/;
 const weekendDaysSchema = z.array(z.number().int().min(0).max(6)).max(7).refine(
@@ -18,12 +19,17 @@ const departmentsSchema = z.array(z.string().trim().min(1, "Department name is r
     (departments) => new Set(departments.map((department) => department.toLocaleLowerCase())).size === departments.length,
     "Department names must be unique",
   );
+const attendanceAllowedIpsSchema = z.array(z.string().trim().min(1).max(50))
+  .max(50, "A maximum of 50 office IP ranges can be configured")
+  .refine((ranges) => ranges.every(isValidIPv4Range), "Office IP ranges must be valid IPv4 addresses or CIDR ranges")
+  .refine((ranges) => new Set(ranges).size === ranges.length, "Office IP ranges must be unique");
 
 const officeUpdateSchema = z.object({
   name: z.string().trim().min(1).max(150).optional(),
   latitude: z.number().min(-90).max(90).nullable().optional(),
   longitude: z.number().min(-180).max(180).nullable().optional(),
   radiusMeters: z.number().int().min(20).max(1000).optional(),
+  attendanceAllowedIps: attendanceAllowedIpsSchema.optional(),
   graceMinutes: z.number().int().min(0).max(120).optional(),
   amShiftStart: z.string().regex(timeRegex).optional(),
   amShiftEnd: z.string().regex(timeRegex).optional(),
@@ -109,6 +115,7 @@ const officeResponse = (settings, includeCoordinates) => {
   if (includeCoordinates) {
     response.latitude = settings?.latitude ?? null;
     response.longitude = settings?.longitude ?? null;
+    response.attendanceAllowedIps = settings?.attendanceAllowedIps || [];
     response.updatedBy = settings?.updatedBy?.name || null;
     response.revision = settings?.__v ?? 0;
   }

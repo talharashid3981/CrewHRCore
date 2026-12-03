@@ -43,61 +43,54 @@ function readBestLocation() {
   });
 }
 
-export async function submitAttendanceAction(action) {
+export async function submitAttendanceAction(
+  action,
+  { coordinates: retainedCoordinates, remoteWorkConfirmed = false } = {},
+) {
   if (action !== "in" && action !== "out") {
     throw new Error("This attendance action is not available.");
   }
-  if (!navigator.geolocation) {
-    throw new Error("Your browser does not support GPS location.");
+
+  let coordinates = retainedCoordinates;
+  if (coordinates === undefined) {
+    let position = null;
+    if (navigator.geolocation) {
+      try {
+        position = await readBestLocation();
+      } catch {
+        position = null;
+      }
+    }
+
+    coordinates = position ? {
+      lat: position.coords.latitude,
+      lng: position.coords.longitude,
+      accuracy: position.coords.accuracy,
+    } : {};
   }
 
-  let position;
-  try {
-    position = await readBestLocation();
-  } catch (geoError) {
-    if (geoError?.code === 1) {
-      throw new Error(
-        "Location permission is required. Allow location access in your browser site settings and try again.",
-        { cause: geoError },
-      );
-    }
-    if (geoError?.code === 2) {
-      throw new Error(
-        "GPS signal is unavailable. Move to an open area and try again.",
-        { cause: geoError },
-      );
-    }
-    if (geoError?.code === 3) {
-      throw new Error("The GPS request timed out. Please try again.", {
-        cause: geoError,
-      });
-    }
-    throw new Error("Unable to read your GPS location.", { cause: geoError });
-  }
-
-  const accuracy = Math.round(position.coords.accuracy);
-  if (accuracy > 100) {
-    throw new Error(
-      `GPS accuracy is currently ${accuracy} meters. Move to an open area, wait for a stronger GPS lock, and try again.`,
-    );
-  }
-
-  const coordinates = {
-    lat: position.coords.latitude,
-    lng: position.coords.longitude,
-    accuracy: position.coords.accuracy,
+  const payload = {
+    ...coordinates,
+    ...(remoteWorkConfirmed ? { remoteWorkConfirmed: true } : {}),
   };
   try {
     const result = action === "in"
-      ? await checkInAttendance(coordinates)
-      : await checkOutAttendance(coordinates);
+      ? await checkInAttendance(payload)
+      : await checkOutAttendance(payload);
+    if (result?.remoteConfirmationRequired) {
+      return { ...result, coordinates };
+    }
     if (!result?.success || !result.attendance) {
       throw new Error(result?.message || "Attendance action could not be completed.");
     }
     return result;
   } catch (requestError) {
+    const responseData = requestError.response?.data;
+    if (responseData?.remoteConfirmationRequired) {
+      return { ...responseData, coordinates };
+    }
     throw new Error(
-      requestError.response?.data?.message ||
+      responseData?.message ||
         requestError.message ||
         "Attendance action could not be completed.",
       { cause: requestError },
