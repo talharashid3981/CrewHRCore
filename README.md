@@ -187,6 +187,8 @@ npm run build
 
 The `exceljs` dependency uses an npm override to resolve `uuid` to patched version `11.1.1`. Backend and frontend production dependency audits currently report no vulnerabilities; keep the override and export smoke test in place when upgrading `exceljs`.
 
+The production API trusts only loopback/private proxy hops and Cloudflare's published proxy CIDRs when resolving the client IP. `TRUSTED_PROXY_CIDRS` can replace this list with comma-separated CIDRs if the hosting topology changes; do not use a fixed hop count or trust arbitrary forwarded headers. Keep custom ranges limited to proxy addresses controlled by the deployment.
+
 ## Project Scope Conclusion
 
 Crew HRCore delivers the core workflows of a modern HRMS: secure user management, onboarding, department administration, attendance, leave, reporting, and operational automation. The project is appropriate for live demonstration and senior review, with final acceptance testing recommended using real authorized accounts and external-service credentials.

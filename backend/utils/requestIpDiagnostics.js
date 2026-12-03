@@ -17,6 +17,13 @@ export const getRequestIpDiagnostics = (req) => {
   const forwardedFor = req.headers?.["x-forwarded-for"];
   const realIp = req.headers?.["x-real-ip"];
   const proxyTrust = req.app?.get?.("trust proxy");
+  const trustProxySetting = Array.isArray(proxyTrust)
+    ? `CIDR allowlist (${proxyTrust.length} entries)`
+    : typeof proxyTrust === "function"
+      ? "custom function"
+      : proxyTrust === false || proxyTrust === undefined
+        ? "disabled"
+        : String(proxyTrust);
 
   return {
     serverObservedIp: isValidAddress(req.ip) ? req.ip.trim() : null,
@@ -28,10 +35,6 @@ export const getRequestIpDiagnostics = (req) => {
       : [],
     forwardedForChain: parseForwardedAddresses(forwardedFor),
     realIpHeader: isValidAddress(realIp) ? realIp.trim() : null,
-    trustProxySetting: typeof proxyTrust === "function"
-      ? "custom function"
-      : proxyTrust === false || proxyTrust === undefined
-        ? "disabled"
-        : String(proxyTrust),
+    trustProxySetting,
   };
 };
