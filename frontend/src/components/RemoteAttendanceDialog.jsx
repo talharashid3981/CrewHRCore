@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
+import AttendanceDebugPanel from "./AttendanceDebugPanel";
 
-export default function RemoteAttendanceDialog({ onCancel, onConfirm }) {
+export default function RemoteAttendanceDialog({ debugInfo = null, onCancel, onConfirm }) {
   const cancelButtonRef = useRef(null);
 
   useEffect(() => {
@@ -35,6 +36,7 @@ export default function RemoteAttendanceDialog({ onCancel, onConfirm }) {
           attendance will be sent for administrator approval and will not count
           in final totals until approved.
         </p>
+        <AttendanceDebugPanel debugInfo={debugInfo} />
         <div className="mt-5 flex flex-col-reverse justify-end gap-2 sm:flex-row">
           <button
             className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-600"

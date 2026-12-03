@@ -3,6 +3,7 @@ import { CheckCircle2, LogIn, LogOut, MapPin } from "lucide-react";
 import dayjs from "dayjs";
 import utc from "dayjs/plugin/utc";
 import timezone from "dayjs/plugin/timezone";
+import AttendanceDebugPanel from "./AttendanceDebugPanel";
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
@@ -34,6 +35,7 @@ export default function TodayAttendanceCard({
   canCheckOut = true,
   working = false,
   reason = "",
+  debugInfo = null,
   onAction = () => {},
 }) {
   const [now, setNow] = useState(() => Date.now());
@@ -158,6 +160,7 @@ export default function TodayAttendanceCard({
             Remote attendance is pending administrator approval.
           </p>
         )}
+        <AttendanceDebugPanel debugInfo={debugInfo} />
       </div>
     </section>
   );

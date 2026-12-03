@@ -161,6 +161,18 @@ const recordedLocation = (location, distance) => ({
 const verifyAttendanceSignals = (req, location, settings, res) => {
   const officeNetwork = isOfficeNetworkAddress(req.ip, settings.attendanceAllowedIps);
   const gps = evaluateLocation(location, settings);
+  const debugInfo = {
+    serverObservedIp: req.ip || null,
+    location: location.lat === undefined
+      ? null
+      : { lat: location.lat, lng: location.lng, accuracy: location.accuracy },
+    gpsMatched: gps.matched,
+    networkMatched: officeNetwork,
+    distanceMeters: Number.isFinite(gps.distance)
+      ? Math.round(gps.distance * 100) / 100
+      : null,
+    officeRadiusMeters: settings.radiusMeters ?? 100,
+  };
   const decision = decideAttendanceVerification({
     officeNetwork,
     gpsMatched: gps.matched,
@@ -168,22 +180,24 @@ const verifyAttendanceSignals = (req, location, settings, res) => {
   });
 
   if (decision.allowed) {
-    return { remote: decision.remote, distance: gps.distance };
+    return { remote: decision.remote, distance: gps.distance, debugInfo };
   }
   if (decision.confirmationRequired) {
     res.status(409).json({
       success: false,
       remoteConfirmationRequired: true,
       message: "Neither your office network nor GPS location matched. Are you working remotely?",
+      debugInfo,
     });
     return null;
   }
   if (decision.mismatch === "gps") {
-    res.status(gps.status).json({ success: false, message: gps.message });
+    res.status(gps.status).json({ success: false, message: gps.message, debugInfo });
   } else {
     res.status(403).json({
       success: false,
       message: "Your GPS location matches the office, but your network is not on the office allowlist.",
+      debugInfo,
     });
   }
   return null;
@@ -294,7 +308,12 @@ export const checkIn = async (req, res) => {
     const message = !verification.remote
       ? isLate ? "Check-in successful (late)" : "Check-in successful"
       : "Remote check-in submitted for administrator approval";
-    return res.status(201).json({ success: true, message, attendance: publicAttendance(record) });
+    return res.status(201).json({
+      success: true,
+      message,
+      attendance: publicAttendance(record),
+      debugInfo: verification.debugInfo,
+    });
   } catch (error) {
     if (error?.code === 11000) return res.status(409).json({ success: false, message: "You have already checked in today" });
     console.error("Check-in failed:", error);
@@ -345,6 +364,7 @@ export const checkOut = async (req, res) => {
         ? "Remote attendance submitted for administrator approval"
         : "Check-out successful",
       attendance: publicAttendance(record),
+      debugInfo: verification.debugInfo,
     });
   } catch (error) {
     console.error("Check-out failed:", error);

@@ -83,17 +83,19 @@ export async function submitAttendanceAction(
     if (!result?.success || !result.attendance) {
       throw new Error(result?.message || "Attendance action could not be completed.");
     }
-    return result;
+    return { ...result, coordinates };
   } catch (requestError) {
     const responseData = requestError.response?.data;
     if (responseData?.remoteConfirmationRequired) {
       return { ...responseData, coordinates };
     }
-    throw new Error(
+    const actionError = new Error(
       responseData?.message ||
         requestError.message ||
         "Attendance action could not be completed.",
       { cause: requestError },
     );
+    actionError.debugInfo = responseData?.debugInfo || null;
+    throw actionError;
   }
 }

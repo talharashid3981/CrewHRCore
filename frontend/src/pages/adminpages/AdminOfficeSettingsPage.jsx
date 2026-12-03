@@ -24,7 +24,8 @@ const defaultOffice = {
   latitude: "",
   longitude: "",
   radiusMeters: 100,
-  attendanceAllowedIps: "",
+  attendanceAllowedIPv4: "",
+  attendanceAllowedIPv6: "",
   graceMinutes: 15,
   amShiftStart: "09:00",
   amShiftEnd: "18:00",
@@ -44,22 +45,30 @@ const weekDays = [
   [6, "Saturday", "Sat"],
 ];
 
-const toForm = (settings = {}) => ({
-  name: settings.name || defaultOffice.name,
-  latitude: settings.latitude == null ? "" : String(settings.latitude),
-  longitude: settings.longitude == null ? "" : String(settings.longitude),
-  radiusMeters: settings.radiusMeters ?? defaultOffice.radiusMeters,
-  attendanceAllowedIps: (settings.attendanceAllowedIps || []).join("\n"),
-  graceMinutes: settings.graceMinutes ?? defaultOffice.graceMinutes,
-  amShiftStart: settings.amShiftStart || defaultOffice.amShiftStart,
-  amShiftEnd: settings.amShiftEnd || defaultOffice.amShiftEnd,
-  pmShiftStart: settings.pmShiftStart || defaultOffice.pmShiftStart,
-  pmShiftEnd: settings.pmShiftEnd || defaultOffice.pmShiftEnd,
-  weekendDays: [...(settings.weekendDays || defaultOffice.weekendDays)].sort((a, b) => a - b),
-  departments: [...(settings.departments || defaultOffice.departments)].sort((a, b) => a.localeCompare(b)),
-});
+const toForm = (settings = {}) => {
+  const allowedIps = settings.attendanceAllowedIps || [];
+  return {
+    name: settings.name || defaultOffice.name,
+    latitude: settings.latitude == null ? "" : String(settings.latitude),
+    longitude: settings.longitude == null ? "" : String(settings.longitude),
+    radiusMeters: settings.radiusMeters ?? defaultOffice.radiusMeters,
+    attendanceAllowedIPv4: allowedIps.filter((range) => !range.includes(":")).join("\n"),
+    attendanceAllowedIPv6: allowedIps.filter((range) => range.includes(":")).join("\n"),
+    graceMinutes: settings.graceMinutes ?? defaultOffice.graceMinutes,
+    amShiftStart: settings.amShiftStart || defaultOffice.amShiftStart,
+    amShiftEnd: settings.amShiftEnd || defaultOffice.amShiftEnd,
+    pmShiftStart: settings.pmShiftStart || defaultOffice.pmShiftStart,
+    pmShiftEnd: settings.pmShiftEnd || defaultOffice.pmShiftEnd,
+    weekendDays: [...(settings.weekendDays || defaultOffice.weekendDays)].sort((a, b) => a - b),
+    departments: [...(settings.departments || defaultOffice.departments)].sort((a, b) => a.localeCompare(b)),
+  };
+};
 
 const coordinateValue = (value) => value === "" ? null : Number(value);
+const networkRanges = (office) => [
+  ...office.attendanceAllowedIPv4.split(/[\s,]+/).filter(Boolean),
+  ...office.attendanceAllowedIPv6.split(/[\s,]+/).filter(Boolean),
+];
 const hasCoordinates = (office) => office.latitude !== "" && office.longitude !== "";
 const sameCoordinates = (first, second) =>
   coordinateValue(first.latitude) === coordinateValue(second.latitude)
@@ -71,17 +80,18 @@ const coordinateLabel = (office) => hasCoordinates(office)
   ? `${Number(office.latitude).toFixed(6).replace(/\.?0+$/, "")}, ${Number(office.longitude).toFixed(6).replace(/\.?0+$/, "")}`
   : "Not configured";
 
-const isValidOfficeNetworkRange = (value) => {
+const isValidIPv4Range = (value) => {
   const [address, prefix, ...extra] = value.trim().split("/");
   if (extra.length) return false;
-
   const octets = address.split(".");
-  const isIPv4 = octets.length === 4
-    && octets.every((octet) => /^(0|[1-9]\d{0,2})$/.test(octet) && Number(octet) <= 255);
-  if (isIPv4) {
-    return prefix === undefined || /^(1[6-9]|2\d|3[0-2])$/.test(prefix);
-  }
+  return octets.length === 4
+    && octets.every((octet) => /^(0|[1-9]\d{0,2})$/.test(octet) && Number(octet) <= 255)
+    && (prefix === undefined || /^(1[6-9]|2\d|3[0-2])$/.test(prefix));
+};
 
+const isValidIPv6Range = (value) => {
+  const [address, prefix, ...extra] = value.trim().split("/");
+  if (extra.length) return false;
   try {
     const parsedAddress = new URL(`http://[${address}]/`);
     const isIPv6 = parsedAddress.hostname.startsWith("[") && parsedAddress.hostname.endsWith("]");
@@ -142,10 +152,13 @@ const validationMessage = (office) => {
   if (office.departments.length > 100) return "A maximum of 100 departments can be configured.";
   if (office.departments.some((department) => !department.trim() || department.length > 100)) return "Department names must be between 1 and 100 characters.";
   if (new Set(office.departments.map((department) => department.toLocaleLowerCase())).size !== office.departments.length) return "Department names must be unique.";
-  const allowedIps = office.attendanceAllowedIps.split(/[\s,]+/).filter(Boolean);
+  const ipv4Ranges = office.attendanceAllowedIPv4.split(/[\s,]+/).filter(Boolean);
+  const ipv6Ranges = office.attendanceAllowedIPv6.split(/[\s,]+/).filter(Boolean);
+  const allowedIps = [...ipv4Ranges, ...ipv6Ranges];
   if (allowedIps.length > 50) return "Configure no more than 50 office IP addresses or ranges.";
-  if (allowedIps.some((address) => !isValidOfficeNetworkRange(address))) return "Enter valid IPv4 or IPv6 addresses or CIDR ranges.";
-  if (new Set(allowedIps).size !== allowedIps.length) return "Office IP addresses and ranges must be unique.";
+  if (ipv4Ranges.some((range) => !isValidIPv4Range(range))) return "Enter valid IPv4 addresses or CIDR ranges.";
+  if (ipv6Ranges.some((range) => !isValidIPv6Range(range))) return "Enter valid IPv6 addresses or CIDR ranges.";
+  if (new Set(allowedIps.map((range) => range.toLowerCase())).size !== allowedIps.length) return "Office IP addresses and ranges must be unique.";
   return "";
 };
 
@@ -289,7 +302,7 @@ export default function AdminOfficeSettingsPage({ embedded = false, onNavigate }
     if (!sameCoordinates(office, savedOffice)) changes.push("location");
     if (office.radiusMeters !== savedOffice.radiusMeters) changes.push("geofence radius");
     if (office.graceMinutes !== savedOffice.graceMinutes) changes.push("grace period");
-    if (office.attendanceAllowedIps.trim() !== savedOffice.attendanceAllowedIps.trim()) changes.push("office network IP ranges");
+    if (!sameArray(networkRanges(office), networkRanges(savedOffice))) changes.push("office network IP ranges");
     if (office.amShiftStart !== savedOffice.amShiftStart || office.amShiftEnd !== savedOffice.amShiftEnd) changes.push("AM shift times");
     if (office.pmShiftStart !== savedOffice.pmShiftStart || office.pmShiftEnd !== savedOffice.pmShiftEnd) changes.push("PM shift times");
     if (!sameArray(office.weekendDays, savedOffice.weekendDays)) changes.push("weekend days");
@@ -400,7 +413,7 @@ export default function AdminOfficeSettingsPage({ embedded = false, onNavigate }
         latitude: coordinateValue(office.latitude),
         longitude: coordinateValue(office.longitude),
         radiusMeters: office.radiusMeters,
-        attendanceAllowedIps: office.attendanceAllowedIps.split(/[\s,]+/).filter(Boolean),
+        attendanceAllowedIps: networkRanges(office),
         graceMinutes: office.graceMinutes,
         amShiftStart: office.amShiftStart,
         amShiftEnd: office.amShiftEnd,
@@ -612,18 +625,29 @@ export default function AdminOfficeSettingsPage({ embedded = false, onNavigate }
                   <div className="mt-1 flex justify-between text-xs text-slate-600"><span>20 m</span><span>1,000 m</span></div>
                   <p className="mt-1.5 flex items-start gap-1.5 text-xs leading-[1.5] text-slate-600"><MapPin size={14} className="mt-0.5 shrink-0" />Employees must be within this distance of the saved office location to check in.</p>
 
-                  <label className="mt-4 block text-[14px] font-semibold text-slate-700" htmlFor="attendance-allowed-ips">
-                    Trusted office public IP addresses or CIDR ranges
+                  <label className="mt-4 block text-[14px] font-semibold text-slate-700" htmlFor="attendance-allowed-ipv4">
+                    Trusted office public IPv4 addresses or CIDR ranges
                     <textarea
-                      id="attendance-allowed-ips"
-                      rows={3}
-                      value={office.attendanceAllowedIps}
-                      onChange={(event) => updateField("attendanceAllowedIps", event.target.value)}
-                      placeholder="One public IPv4 or IPv6 address/range per line"
+                      id="attendance-allowed-ipv4"
+                      rows={2}
+                      value={office.attendanceAllowedIPv4}
+                      onChange={(event) => updateField("attendanceAllowedIPv4", event.target.value)}
+                      placeholder="One IPv4 address or range (/16 to /32) per line"
                       className="mt-1.5 w-full resize-y rounded-xl border border-slate-400 bg-[#FBFAFF] px-3 py-2 text-[14px] font-normal text-slate-800 outline-none transition focus:border-violet-600 focus:bg-white focus:ring-4 focus:ring-violet-500/15"
                     />
                   </label>
-                  <p className="mt-1.5 flex items-start gap-1.5 text-xs leading-[1.5] text-slate-600"><LockKeyhole size={14} className="mt-0.5 shrink-0 text-violet-800" />One range per line: IPv4 CIDR /16–/32 or IPv6 CIDR /48–/128. A bare address matches that exact IP. Use a stable office public egress address or prefix, not a private LAN address. Other punches require administrator approval.</p>
+                  <label className="mt-3 block text-[14px] font-semibold text-slate-700" htmlFor="attendance-allowed-ipv6">
+                    Trusted office public IPv6 addresses or CIDR ranges
+                    <textarea
+                      id="attendance-allowed-ipv6"
+                      rows={2}
+                      value={office.attendanceAllowedIPv6}
+                      onChange={(event) => updateField("attendanceAllowedIPv6", event.target.value)}
+                      placeholder="One IPv6 address or range (/48 to /128) per line"
+                      className="mt-1.5 w-full resize-y rounded-xl border border-slate-400 bg-[#FBFAFF] px-3 py-2 text-[14px] font-normal text-slate-800 outline-none transition focus:border-violet-600 focus:bg-white focus:ring-4 focus:ring-violet-500/15"
+                    />
+                  </label>
+                  <p className="mt-1.5 flex items-start gap-1.5 text-xs leading-[1.5] text-slate-600"><LockKeyhole size={14} className="mt-0.5 shrink-0 text-violet-800" />Add both address families when your office network uses both. A bare address matches only that exact IP; use a stable office public address or prefix, not a private LAN address.</p>
 
                   <label className="mt-3 flex items-center justify-between gap-3 text-[14px] font-semibold text-slate-700" htmlFor="office-grace">
                     Grace period
@@ -745,7 +769,7 @@ export default function AdminOfficeSettingsPage({ embedded = false, onNavigate }
                 </div>
               )}
               {changedFields.includes("geofence radius") && <ChangeRow label="Geofence radius" before={`${savedOffice.radiusMeters} m`} after={`${office.radiusMeters} m`} />}
-              {changedFields.includes("office network IP ranges") && <ChangeRow label="Trusted office IP ranges" before={savedOffice.attendanceAllowedIps.trim() || "None"} after={office.attendanceAllowedIps.trim() || "None (all punches require approval)"} />}
+              {changedFields.includes("office network IP ranges") && <ChangeRow label="Trusted office IP ranges" before={networkRanges(savedOffice).join("\n") || "None"} after={networkRanges(office).join("\n") || "None (all punches require approval)"} />}
               {changedFields.includes("grace period") && (
                 <div className="py-2.5">
                   <ChangeRow label="Grace period" before={`${savedOffice.graceMinutes} min`} after={`${office.graceMinutes} min`} />
