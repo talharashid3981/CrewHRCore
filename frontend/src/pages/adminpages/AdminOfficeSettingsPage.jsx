@@ -499,6 +499,42 @@ export default function AdminOfficeSettingsPage({ embedded = false, onNavigate }
           </div>
         </div>
 
+        <section className="mb-4 flex flex-col gap-4 rounded-2xl border-2 border-violet-200 bg-white p-4 shadow-[0_8px_24px_rgba(106,13,173,.08)] sm:flex-row sm:items-center sm:justify-between sm:p-5">
+          <div className="flex items-start gap-3">
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-violet-100 text-violet-800">
+              <ShieldCheck size={19} />
+            </span>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-[15px] font-semibold text-slate-900">Office network verification</h2>
+                <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${!officeLoaded ? "bg-slate-100 text-slate-600" : office.attendanceNetworkVerificationEnabled ? "bg-green-100 text-green-800" : "bg-amber-100 text-amber-800"}`}>
+                  {!officeLoaded ? "Loading" : office.attendanceNetworkVerificationEnabled ? "ON" : "OFF"}
+                </span>
+              </div>
+              <p className="mt-1 max-w-2xl text-[13px] leading-[1.5] text-slate-600">
+                {!officeLoaded
+                  ? "Loading the saved attendance verification mode."
+                  : office.attendanceNetworkVerificationEnabled
+                    ? "ON: Employees must match the office IP and GPS radius. Turn this off to use GPS distance only."
+                    : "OFF: Attendance uses GPS distance only. Employees outside the radius can request remote attendance approval."}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={office.attendanceNetworkVerificationEnabled}
+            aria-label="Require office network verification"
+            disabled={!officeLoaded || saving}
+            onClick={() => updateField("attendanceNetworkVerificationEnabled", !office.attendanceNetworkVerificationEnabled)}
+            className={`relative inline-flex h-8 w-[58px] shrink-0 items-center rounded-full p-1 transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-600 disabled:cursor-not-allowed disabled:opacity-50 ${office.attendanceNetworkVerificationEnabled ? "bg-violet-700" : "bg-slate-400"}`}
+          >
+            <span className={`grid size-6 place-items-center rounded-full bg-white text-[9px] font-bold text-violet-800 shadow transition-transform ${office.attendanceNetworkVerificationEnabled ? "translate-x-[26px]" : "translate-x-0"}`}>
+              {office.attendanceNetworkVerificationEnabled ? "ON" : "OFF"}
+            </span>
+          </button>
+        </section>
+
         <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,.82fr)_minmax(0,1.18fr)] xl:gap-5">
           <div className="grid min-w-0 content-start gap-4 xl:gap-5">
             <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_8px_24px_rgba(15,23,42,.045)]">
@@ -628,27 +664,6 @@ export default function AdminOfficeSettingsPage({ embedded = false, onNavigate }
                   <input id="office-radius" className="mt-2 h-2 w-full cursor-pointer accent-violet-600" type="range" min="20" max="1000" step="10" value={office.radiusMeters} onChange={(event) => updateField("radiusMeters", Number(event.target.value))} />
                   <div className="mt-1 flex justify-between text-xs text-slate-600"><span>20 m</span><span>1,000 m</span></div>
                   <p className="mt-1.5 flex items-start gap-1.5 text-xs leading-[1.5] text-slate-600"><MapPin size={14} className="mt-0.5 shrink-0" />Employees must be within this distance of the saved office location to check in.</p>
-
-                  <div className="mt-4 flex items-center justify-between gap-4 rounded-xl border border-violet-100 bg-violet-50/60 p-3">
-                    <div>
-                      <p className="text-[13px] font-semibold text-slate-800">Require office network verification</p>
-                      <p className="mt-0.5 text-xs leading-[1.5] text-slate-600">
-                        {office.attendanceNetworkVerificationEnabled
-                          ? "Employees must match both the office IP and GPS radius."
-                          : "Use GPS distance only. Employees outside the radius can request remote attendance approval."}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={office.attendanceNetworkVerificationEnabled}
-                      aria-label="Require office network verification"
-                      onClick={() => updateField("attendanceNetworkVerificationEnabled", !office.attendanceNetworkVerificationEnabled)}
-                      className={`relative h-6 w-11 shrink-0 rounded-full transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-600 ${office.attendanceNetworkVerificationEnabled ? "bg-violet-700" : "bg-slate-300"}`}
-                    >
-                      <span className={`absolute top-0.5 size-5 rounded-full bg-white shadow transition-transform ${office.attendanceNetworkVerificationEnabled ? "translate-x-5" : "translate-x-0.5"}`} />
-                    </button>
-                  </div>
 
                   <label className="mt-4 block text-[14px] font-semibold text-slate-700" htmlFor="attendance-allowed-ipv4">
                     Trusted office public IPv4 addresses or CIDR ranges
