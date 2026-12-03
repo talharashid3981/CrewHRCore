@@ -73,7 +73,6 @@ export default function AttendancePage({ embedded = false }) {
   const [historyLoading, setHistoryLoading] = useState(true);
   const [working, setWorking] = useState(false);
   const [remotePrompt, setRemotePrompt] = useState(null);
-  const [attendanceDebugInfo, setAttendanceDebugInfo] = useState(null);
   const [error, setError] = useState("");
   const [historyError, setHistoryError] = useState("");
   const [notice, setNotice] = useState("");
@@ -269,16 +268,13 @@ export default function AttendancePage({ embedded = false }) {
     setError("");
     setHistoryError("");
     setNotice("");
-    setAttendanceDebugInfo(null);
 
     try {
       const result = await submitAttendanceAction(action, options);
-      setAttendanceDebugInfo(result.debugInfo || null);
       if (result.remoteConfirmationRequired) {
         setRemotePrompt({
           action,
           coordinates: result.coordinates,
-          debugInfo: result.debugInfo,
         });
         return;
       }
@@ -292,7 +288,6 @@ export default function AttendancePage({ embedded = false }) {
         setError("Attendance was saved, but today's record could not be refreshed.");
       }
     } catch (actionError) {
-      setAttendanceDebugInfo(actionError.debugInfo || null);
       setError(actionError.message || "Attendance action could not be completed.");
     } finally {
       workingRef.current = false;
@@ -343,7 +338,6 @@ export default function AttendancePage({ embedded = false }) {
           canCheckOut={Boolean(today?.state?.canCheckOut)}
           working={working}
           reason={today?.state?.reason || ""}
-          debugInfo={attendanceDebugInfo}
           onAction={(action) => {
             if (action === "in" || action === "out") void locateAndSubmit(action);
           }}
@@ -743,7 +737,6 @@ export default function AttendancePage({ embedded = false }) {
       </section>
       {remotePrompt && (
         <RemoteAttendanceDialog
-          debugInfo={remotePrompt.debugInfo}
           onCancel={() => setRemotePrompt(null)}
           onConfirm={confirmRemoteAttendance}
         />

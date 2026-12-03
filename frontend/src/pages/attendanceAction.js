@@ -95,7 +95,6 @@ export async function submitAttendanceAction(
         "Attendance action could not be completed.",
       { cause: requestError },
     );
-    actionError.debugInfo = responseData?.debugInfo || null;
     throw actionError;
   }
 }

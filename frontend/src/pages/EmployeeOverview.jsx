@@ -82,7 +82,6 @@ export default function EmployeeOverview({ onNavigate = () => {} }) {
   const [attendanceNotice, setAttendanceNotice] = useState("");
   const [attendanceWorking, setAttendanceWorking] = useState(false);
   const [remotePrompt, setRemotePrompt] = useState(null);
-  const [attendanceDebugInfo, setAttendanceDebugInfo] = useState(null);
   useToastMessage(error, "error");
   useToastMessage(historyError, "error");
   useToastMessage(attendanceActionError, "error");
@@ -142,15 +141,12 @@ export default function EmployeeOverview({ onNavigate = () => {} }) {
       setAttendanceWorking(true);
       setAttendanceActionError("");
       setAttendanceNotice("");
-      setAttendanceDebugInfo(null);
       try {
         const result = await submitAttendanceAction(action, options);
-        setAttendanceDebugInfo(result.debugInfo || null);
         if (result.remoteConfirmationRequired) {
           setRemotePrompt({
             action,
             coordinates: result.coordinates,
-            debugInfo: result.debugInfo,
           });
           return;
         }
@@ -164,7 +160,6 @@ export default function EmployeeOverview({ onNavigate = () => {} }) {
           loadAttendanceState(),
         ]);
       } catch (actionError) {
-        setAttendanceDebugInfo(actionError.debugInfo || null);
         setAttendanceActionError(
           actionError.message || "Attendance action could not be completed.",
         );
@@ -332,7 +327,6 @@ export default function EmployeeOverview({ onNavigate = () => {} }) {
             today?.state?.reason ||
             "Checking attendance availability"
           }
-          debugInfo={attendanceDebugInfo}
           onAction={handleAttendanceAction}
         />
         <div className="grid min-w-0 grid-cols-2 gap-3 sm:gap-4">
@@ -372,7 +366,6 @@ export default function EmployeeOverview({ onNavigate = () => {} }) {
       />
       {remotePrompt && (
         <RemoteAttendanceDialog
-          debugInfo={remotePrompt.debugInfo}
           onCancel={() => setRemotePrompt(null)}
           onConfirm={confirmRemoteAttendance}
         />
